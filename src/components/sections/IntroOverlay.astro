@@ -116,7 +116,16 @@ const welcome = [...site.intro.welcome];
     font-size: var(--fs-xs);
     color: var(--ink-faint);
   }
-  .intro__skip:hover { color: var(--ink); border-color: var(--mint); }
+  @media (hover: hover) and (pointer: fine) {
+    .intro__skip:hover { color: var(--ink); border-color: var(--mint); }
+  }
+  /* motion.ts also skips the whole sequence, but hide it at CSS level too so
+     a slow/failed script never leaves invisible (opacity: 0) letters covering
+     the page for visitors who asked for reduced motion. */
+  @media (prefers-reduced-motion: reduce) {
+    .intro { display: none; }
+    .intro__letter, .intro__head { opacity: 1; transform: none; }
+  }
 
   body.is-locked { overflow: hidden; }
 </style>

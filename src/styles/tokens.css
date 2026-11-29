@@ -10,12 +10,12 @@
   --paper-3:      #f7f2e9;
   --ink:          #34383f;
   --ink-soft:     #5c636e;
-  --ink-faint:    #8b929c;
+  --ink-faint:    #68707a;
   --line:         rgba(52, 56, 63, .10);
 
   /* ---- watercolour accents ---------------------------------------- */
   --mint:         #7fc7a9;
-  --mint-deep:    #4c8a70;
+  --mint-deep:    #39735a;
   --mint-soft:    #d3efdf;
   --peach:        #ffbba0;
   --peach-soft:   #ffe3c9;
@@ -28,10 +28,20 @@
   --glass-strong: rgba(255, 255, 255, .72);
   --glass-line:   rgba(255, 255, 255, .82);
   --glass-blur:   blur(14px) saturate(1.15);
-  --shadow-card:  0 40px 50px -32px rgba(0, 0, 0, .05),
-                  inset 0 0 20px rgba(255, 255, 255, .25);
-  --shadow-soft:  0 18px 40px -26px rgba(52, 56, 63, .35);
-  --shadow-float: 0 24px 60px -30px rgba(52, 56, 63, .40);
+  --shadow-1: 0 2px 8px -4px rgba(52, 56, 63, .20),
+              0 12px 24px -20px rgba(52, 56, 63, .24);
+  --shadow-2: 0 18px 40px -26px rgba(52, 56, 63, .35);
+  --shadow-3: 0 24px 60px -30px rgba(52, 56, 63, .40);
+  --shadow-card: 0 40px 50px -32px rgba(0, 0, 0, .05),
+                 inset 0 0 20px rgba(255, 255, 255, .25);
+  --shadow-soft: var(--shadow-2);
+  --shadow-float: var(--shadow-3);
+
+  /* Legacy names remain valid for older components, but now resolve to the
+     same semantic scale instead of silently dropping their shadows. */
+  --sh-1: var(--shadow-1);
+  --sh-2: var(--shadow-card);
+  --sh-3: var(--shadow-float);
 
   /* ---- radii ------------------------------------------------------ */
   --r-xs:   8px;
@@ -80,6 +90,7 @@
   --dur-fast: 160ms;
   --dur-base: 280ms;
   --dur-slow: 520ms;
+  --dur-reveal: 520ms;
 
   /* ---- layers ----------------------------------------------------- */
   --z-base: 1;
@@ -87,10 +98,7 @@
   --z-overlay: 80;
   --z-intro: 120;
 
-  /* ---- runtime-mutated (written by effects/motion.ts) ------------- */
-  --pointer-x: 0;
-  --pointer-y: 0;
-  --scroll-shift: 0;
+  /* page-specific transform variables are set by effects/motion.ts */
 }
 
 /* Reduced motion: collapse every duration to zero so effects that read
@@ -100,5 +108,6 @@
     --dur-fast: 0ms;
     --dur-base: 0ms;
     --dur-slow: 0ms;
+    --dur-reveal: 0ms;
   }
 }

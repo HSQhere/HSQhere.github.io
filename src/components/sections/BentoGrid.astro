@@ -4,7 +4,7 @@
  * Pure CSS grid, no fixed coordinates; every card is a plain link.
  *
  * 第一张卡是搜索（真的能搜，不是跳转按钮）；最后一张是成长轨迹，
- * 用一条 S 形曲线把整条时间线上的文章累计起来画出来。
+ * 按真实月份画出文章累计曲线（横轴时间、纵轴累计篇数）。
  */
 import { Image } from 'astro:assets';
 import lakeSm from '../../assets/lake-sm.webp';
@@ -36,8 +36,8 @@ const planTop = planGroups.flatMap((g) => g.tasks).slice(0, 4);
 
 /* ---------------------------------------------------------------- *
  * 成长轨迹 —— 直接从文章时间线里算，不写死任何数字。
- *   曲线本身是一条逻辑斯蒂（S）形：起步慢 → 中段陡 → 后段趋平。
- *   节点是真实阶段，位置按阶段顺序落在 S 上，标签里写真实月份和篇数。
+ *   横轴是真实时间（月份空洞补 0），纵轴是截至该月的累计篇数。
+ *   阶段节点落在该阶段末月的真实时间点上，标注真实累计值。
  * ---------------------------------------------------------------- */
 
 const ymOf = (d: Date) => `${yearOf(d)}-${monthText(d)}`;
@@ -47,7 +47,43 @@ for (const p of posts) {
   const k = ymOf(p.data.date);
   perMonth.set(k, (perMonth.get(k) ?? 0) + 1);
 }
-const monthKeys = [...perMonth.keys()].sort();
+const realMonths = [...perMonth.keys()].sort();
+
+/** 展开首尾之间的所有月份，空洞补 0（累计值在空洞月保持不变） */
+const monthIndexOf = (k: string) => {
+  const [y, m] = k.split('-').map(Number);
+  return y * 12 + (m - 1);
+};
+const monthKeyOf = (idx: number) => `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`;
+const firstMonth = realMonths[0] ?? '';
+const lastMonth = realMonths[realMonths.length - 1] ?? '';
+const monthKeys: string[] = [];
+if (firstMonth && lastMonth) {
+  for (let i = monthIndexOf(firstMonth); i <= monthIndexOf(lastMonth); i++) monthKeys.push(monthKeyOf(i));
+}
+const N = monthKeys.length;
+
+/** 截至每个月末的累计篇数（单调不减，终值 === total） */
+const cumulative: number[] = [];
+const cumByMonth = new Map<string, number>();
+{
+  let acc = 0;
+  for (const k of monthKeys) {
+    acc += perMonth.get(k) ?? 0;
+    cumulative.push(acc);
+    cumByMonth.set(k, acc);
+  }
+}
+const cumAtMonth = (k: string) => {
+  if (!monthKeys.length) return 0;
+  const idx = Math.max(0, Math.min(N - 1, monthIndexOf(k) - monthIndexOf(firstMonth)));
+  return cumulative[idx];
+};
+const monthPos = (k: string) => {
+  if (N <= 1) return 0;
+  const idx = Math.max(0, Math.min(N - 1, monthIndexOf(k) - monthIndexOf(firstMonth)));
+  return idx / (N - 1);
+};
 
 const phases = site.growthPhases.map((ph) => {
   const inside = posts.filter((p) => {
@@ -55,10 +91,10 @@ const phases = site.growthPhases.map((ph) => {
     return k >= ph.from && k <= ph.to;
   });
   const top = [...inside].sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())[0];
-  return { ...ph, count: inside.length, sample: top?.data.title ?? '' };
+  return { ...ph, count: inside.length, cumulative: cumAtMonth(ph.to), sample: top?.data.title ?? '' };
 });
 
-/* ---- S 曲线几何（viewBox 单位，preserveAspectRatio="none" 铺满卡片） ---- */
+/* ---- 累计折线几何（viewBox 单位，preserveAspectRatio="none" 铺满卡片） ---- */
 const W = 1000;
 const H = 480;
 const padL = 72;
@@ -68,53 +104,43 @@ const padB = 110;
 const iw = W - padL - padR;
 const ih = H - padT - padB;
 
-/** 逻辑斯蒂：t∈[0,1] → 0..1，k 越大中段越陡 */
-const K = 8.5;
-const sig = (t: number) => 1 / (1 + Math.exp(-K * (t - 0.5)));
-const sig0 = sig(0);
-const sig1 = sig(1);
-const norm = (t: number) => (sig(t) - sig0) / (sig1 - sig0);
-
 const xOf = (t: number) => padL + t * iw;
-const yOf = (v: number) => padT + (1 - v) * ih;
+/** v 始终是 0..1 的累计比例，天然不会产生负值或超过总数 */
+const yOf = (v: number) => padT + (1 - Math.max(0, Math.min(1, v))) * ih;
 
-/** 采样成折线 —— 逻辑斯蒂本身足够顺，采样比贝塞尔更好控 */
-const SAMPLES = 120;
-const curvePts = Array.from({ length: SAMPLES + 1 }, (_, i) => {
-  const t = i / SAMPLES;
-  return { x: xOf(t), y: yOf(norm(t)) };
-});
+const curvePts = monthKeys.map((_, i) => ({
+  x: xOf(N <= 1 ? 0 : i / (N - 1)),
+  y: yOf(cumulative[i] / Math.max(1, total)),
+}));
 const curvePath = curvePts
   .map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
   .join(' ');
 const areaPath = `${curvePath} L ${xOf(1).toFixed(1)} ${(H - padB).toFixed(1)} L ${xOf(0).toFixed(1)} ${(H - padB).toFixed(1)} Z`;
 
-/** 阶段落在 S 上的位置：按顺序均分，留出两端余量 */
+/** 阶段节点：真实时间定位（阶段末月），纵坐标为该月末的真实累计值 */
 const marks = phases.map((p, i) => {
-  const t = phases.length === 1 ? 0.5 : 0.1 + (i / (phases.length - 1)) * 0.8;
+  const t = monthPos(p.to);
   return {
     ...p,
     xPct: (xOf(t) / W) * 100,
-    yPct: (yOf(norm(t)) / H) * 100,
+    yPct: (yOf(p.cumulative / Math.max(1, total)) / H) * 100,
     side: i % 2 === 0 ? 'up' : 'down',
     anchor: i === 0 ? 'start' : i === phases.length - 1 ? 'end' : 'mid',
   };
 });
 
-/** 曲线上的等分刻度（只画短线，不写数字） */
+/** 时间轴上的等分刻度：y 取对应时点的真实累计值（只画短线，不写数字） */
 const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({
   x: xOf(t),
-  y: yOf(norm(t)),
+  y: yOf(cumulative[Math.round(t * Math.max(0, N - 1))] / Math.max(1, total)),
   base: H - padB,
 }));
 
-const firstMonth = monthKeys[0] ?? '';
-const lastMonth = monthKeys[monthKeys.length - 1] ?? '';
 const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slice(2).replace('-', '.')}`;
 ---
 
 <section class="bento" aria-labelledby="bento-title">
-  <header class="bento__head" data-reveal="0">
+  <header class="bento__head">
     <p class="bento__kicker">BENTO · 板块</p>
     <h2 class="bento__title" id="bento-title">从这里进去</h2>
     <p class="bento__now" data-clock-time>--:--</p>
@@ -127,23 +153,25 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
         <p class="card__badge">搜索</p>
         <p class="search__hint">{total} 篇 · 标题、标签、正文都能搜</p>
       </div>
-      <form class="search__form" action="/search/" method="get" role="search" data-search-form>
-        <span class="search__icon" aria-hidden="true">⌕</span>
-        <label class="u-visually-hidden" for="home-q">搜索文章</label>
-        <input
-          class="search__input"
-          id="home-q"
-          name="q"
-          type="search"
-          placeholder="想找什么？电控、SVPWM、路径规划…"
-          autocomplete="off"
-          spellcheck="false"
-          data-search-input
-        />
-        <kbd class="search__kbd" aria-hidden="true">⌘K</kbd>
-        <button class="search__go" type="submit">搜索</button>
-      </form>
-      <ul class="search__hits" data-search-hits hidden></ul>
+      <div class="search__wrap">
+        <form class="search__form" action="/search/" method="get" role="search" data-search-form>
+          <span class="search__icon" aria-hidden="true">⌕</span>
+          <label class="u-visually-hidden" for="home-q">搜索文章</label>
+          <input
+            class="search__input"
+            id="home-q"
+            name="q"
+            type="search"
+            placeholder="想找什么？电控、SVPWM、路径规划…"
+            autocomplete="off"
+            spellcheck="false"
+            data-search-input
+          />
+          <kbd class="search__kbd" aria-hidden="true">⌘K</kbd>
+          <button class="search__go" type="submit">搜索</button>
+        </form>
+        <ul class="search__hits" role="status" aria-live="polite" data-search-hits hidden></ul>
+      </div>
       <ul class="search__tags">
         {tags.map(([name, list]) => (
           <li>
@@ -218,7 +246,7 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
       <a class="card__go" href="/about/">认识一下 →</a>
     </article>
 
-    <!-- 成长轨迹 —— S 形曲线 -->
+    <!-- 成长轨迹 —— 真实月度累计曲线 -->
     <article class="card card--path" data-reveal="6">
       <header class="path__head">
         <p class="card__badge">成长轨迹</p>
@@ -226,7 +254,7 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
         <p class="path__sub">{spanLabel} · 按月度累计，越陡的地方写得越密</p>
       </header>
 
-      <!-- 桌面：真正的 S 曲线 -->
+      <!-- 桌面：真实月度累计折线 -->
       <div class="path__chart" aria-hidden="true">
         <svg class="path__svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" focusable="false">
           <defs>
@@ -268,7 +296,7 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
               <span class="mark__card">
                 <b class="mark__label">{m.label}</b>
                 <i class="mark__range">{m.range}</i>
-                <em class="mark__count">{m.count} 篇</em>
+                <em class="mark__count">累计 {m.cumulative} 篇</em>
               </span>
             </li>
           ))}
@@ -284,7 +312,7 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
               <p class="grow__head"><b>{p.label}</b><i>{p.range}</i></p>
               <p class="grow__note">{p.note}</p>
             </div>
-            <span class="grow__count">{p.count} 篇</span>
+            <span class="grow__count">累计 {p.cumulative} 篇</span>
           </li>
         ))}
       </ol>
@@ -315,14 +343,26 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
 
     let index: Hit[] | null = null;
     let pending: Promise<Hit[]> | null = null;
+    /** 每次清空 / 关闭 / 新查询都会自增；只有持有当前序号的请求才允许改 DOM */
+    let seq = 0;
 
     const load = () => {
       if (index) return Promise.resolve(index);
       if (!pending) {
         pending = fetch('/search-index.json')
-          .then((r) => r.json() as Promise<Hit[]>)
-          .then((data) => (index = data))
-          .catch(() => (index = [] as Hit[]));
+          .then((r) => {
+            if (!r.ok) throw new Error(`index ${r.status}`);
+            return r.json() as Promise<Hit[]>;
+          })
+          .then((data) => {
+            index = data;
+            return data;
+          })
+          .catch((err) => {
+            /* reset so the next keystroke / 重试 can try again */
+            pending = null;
+            throw err;
+          });
       }
       return pending;
     };
@@ -340,7 +380,7 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     const render = (hits: Hit[], term: string) => {
       if (!hits.length) {
         hitsBox.hidden = false;
-        hitsBox.innerHTML = `<li class="sh__empty">没找到「${esc(term)}」，回车去搜索页试试。</li>`;
+        hitsBox.innerHTML = `<li class="sh__state">没找到「${esc(term)}」，回车去搜索页试试。</li>`;
         return;
       }
       hitsBox.hidden = false;
@@ -356,9 +396,39 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
         .join('');
     };
 
+    const showLoading = () => {
+      hitsBox.hidden = false;
+      hitsBox.innerHTML = `<li class="sh__state">正在加载搜索索引…</li>`;
+    };
+
+    const showError = () => {
+      hitsBox.hidden = false;
+      hitsBox.innerHTML = `<li class="sh__state">索引没加载出来。<button class="sh__retry" type="button" data-search-retry>重试</button></li>`;
+    };
+
     const clear = () => {
+      seq += 1; /* 任何在途请求作废 */
       hitsBox.hidden = true;
       hitsBox.innerHTML = '';
+    };
+
+    const runSearch = (term: string) => {
+      if (!term) return clear();
+      const mine = ++seq;
+      if (!index) showLoading();
+      load()
+        .then((data) => {
+          if (mine !== seq || input.value.trim() !== term) return;
+          const lower = term.toLowerCase();
+          const hits = data.filter((h) =>
+            [h.title, h.tags.join(' '), h.categories.join(' '), h.excerpt].join(' ').toLowerCase().includes(lower)
+          );
+          render(hits.slice(0, 5), term);
+        })
+        .catch(() => {
+          if (mine !== seq || input.value.trim() !== term) return;
+          showError();
+        });
     };
 
     let timer = 0;
@@ -366,14 +436,7 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
       const term = input.value.trim();
       window.clearTimeout(timer);
       if (!term) return clear();
-      timer = window.setTimeout(async () => {
-        const data = await load();
-        const lower = term.toLowerCase();
-        const hits = data.filter((h) =>
-          [h.title, h.tags.join(' '), h.categories.join(' '), h.excerpt].join(' ').toLowerCase().includes(lower)
-        );
-        render(hits.slice(0, 5), term);
-      }, 140);
+      timer = window.setTimeout(() => runSearch(term), 140);
     };
 
     const onKey = (e: KeyboardEvent) => {
@@ -381,6 +444,13 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
         input.value = '';
         clear();
         input.blur();
+      }
+    };
+
+    const onHitsClick = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('[data-search-retry]')) {
+        e.preventDefault();
+        runSearch(input.value.trim());
       }
     };
 
@@ -393,19 +463,24 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
       }
     };
 
+    /* 点到浮层内部（含重试按钮）不算 outside；点击别处才收起 */
     const onOutside = (e: MouseEvent) => {
-      if (!form.contains(e.target as Node)) clear();
+      const t = e.target as Node;
+      if (!form.contains(t) && !hitsBox.contains(t)) clear();
     };
 
     input.addEventListener('input', onInput);
     input.addEventListener('keydown', onKey);
+    hitsBox.addEventListener('click', onHitsClick);
     window.addEventListener('keydown', onHotkey);
     document.addEventListener('click', onOutside);
 
     addCleanup(() => {
+      seq += 1;
       window.clearTimeout(timer);
       input.removeEventListener('input', onInput);
       input.removeEventListener('keydown', onKey);
+      hitsBox.removeEventListener('click', onHitsClick);
       window.removeEventListener('keydown', onHotkey);
       document.removeEventListener('click', onOutside);
     });
@@ -467,10 +542,12 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     backdrop-filter: var(--glass-blur);
     opacity: 0;
     transform: translateY(18px);
-    transition: opacity .7s var(--ease-out), transform .7s var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+    transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
   }
   .card.is-in { opacity: 1; transform: none; }
-  .card:hover { box-shadow: var(--shadow-float); }
+  @media (hover: hover) and (pointer: fine) {
+    .card:hover { box-shadow: var(--shadow-float); }
+  }
 
   .card__badge {
     margin: 0;
@@ -555,7 +632,9 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     font-weight: 600;
     color: var(--mint-deep);
   }
-  .card__go:hover { text-decoration: underline; }
+  @media (hover: hover) and (pointer: fine) {
+    .card__go:hover { text-decoration: underline; }
+  }
 
   /* gallery shot */
   .card__shot {
@@ -652,16 +731,30 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     cursor: pointer;
     transition: background var(--dur-fast) var(--ease-out);
   }
-  .search__go:hover { background: var(--mint-deep); color: #fff; }
+  @media (hover: hover) and (pointer: fine) {
+    .search__go:hover { background: var(--mint-deep); color: #fff; }
+  }
 
+  /* 结果浮层：绝对定位挂在表单正下方，盖在卡片之上，
+     不再占据文档流、推挤下面的标签行 */
+  .search__wrap { position: relative; }
   .search__hits {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + var(--s-2));
+    z-index: 5;
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: var(--s-1);
     display: grid;
     gap: 2px;
     border-radius: var(--r-md);
-    overflow: hidden;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-float);
+    max-height: min(320px, 56vh);
+    overflow: auto;
   }
   .search__hits[hidden] { display: none; }
   .sh__link {
@@ -673,10 +766,34 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     border-radius: var(--r-sm);
     color: inherit;
   }
-  .sh__link:hover { background: var(--mint-soft); }
+  @media (hover: hover) and (pointer: fine) {
+    .sh__link:hover { background: var(--mint-soft); }
+  }
   .sh__title { font-size: var(--fs-sm); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sh__meta { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--ink-faint); }
-  .sh__empty { padding: 10px var(--s-3); font-size: var(--fs-xs); color: var(--ink-faint); }
+  .sh__state {
+    padding: 10px var(--s-3);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    font-size: var(--fs-xs);
+    color: var(--ink-faint);
+  }
+  .sh__retry {
+    padding: 3px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    background: var(--paper-3);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    color: var(--mint-deep);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .sh__retry:hover { background: var(--mint-soft); border-color: var(--mint); }
+  }
   .search__hits :global(mark) { background: var(--sun); color: var(--ink); border-radius: 3px; padding: 0 1px; }
 
   .search__tags {
@@ -698,11 +815,13 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     color: var(--ink-soft);
     transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   }
-  .search__tags a:hover { border-color: var(--mint); color: var(--mint-deep); }
+  @media (hover: hover) and (pointer: fine) {
+    .search__tags a:hover { border-color: var(--mint); color: var(--mint-deep); }
+  }
   .search__tags span { color: var(--ink-faint); }
 
   /* ---------------------------------------------------------------- *
-   * 成长轨迹 —— S 形曲线
+   * 成长轨迹 —— 真实月度累计折线
    * ---------------------------------------------------------------- */
   .card--path { padding-bottom: var(--s-4); }
 
@@ -737,10 +856,11 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     stroke: var(--mint-deep);
     stroke-width: 3;
     stroke-linecap: round;
+    stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    transition: stroke-dashoffset 1.6s var(--ease-out) .25s;
+    transition: stroke-dashoffset var(--dur-slow) var(--ease-out) var(--dur-base);
   }
   .card--path.is-in .path__curve { stroke-dashoffset: 0; }
 
@@ -760,8 +880,8 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     box-shadow: 0 0 0 4px var(--mint-soft);
     opacity: 0;
     transform: scale(.4);
-    transition: opacity .45s var(--ease-out), transform .45s var(--ease-out);
-    transition-delay: calc(.5s + var(--i) * 110ms);
+    transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+    transition-delay: calc(var(--dur-slow) + var(--i) * 110ms);
   }
   .card--path.is-in .mark__dot { opacity: 1; transform: scale(1); }
 
@@ -778,8 +898,8 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
     border: 1px solid var(--line);
     box-shadow: var(--shadow-soft);
     opacity: 0;
-    transition: opacity .5s var(--ease-out), transform .5s var(--ease-out);
-    transition-delay: calc(.6s + var(--i) * 110ms);
+    transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out);
+    transition-delay: calc(var(--dur-slow) + var(--i) * 110ms + var(--dur-fast));
   }
   .card--path.is-in .mark__card { opacity: 1; }
   .mark--up .mark__card { bottom: 26px; transform: translateY(6px); }
@@ -853,6 +973,13 @@ const spanLabel = `${firstMonth.slice(2).replace('-', '.')} – ${lastMonth.slic
   @media (max-width: 760px) {
     .path__chart { display: none; }
     .path__list { display: grid; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card { opacity: 1; transform: none; transition: none; }
+    .path__curve { stroke-dashoffset: 0; transition: none; }
+    .mark__dot { opacity: 1; transform: scale(1); transition: none; }
+    .mark__card { opacity: 1; transform: none; transition: none; }
   }
 
   @media (max-width: 620px) {

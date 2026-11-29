@@ -222,34 +222,35 @@ if(abs(d_angle) > (0.8f * 6.28318530718f)) {
 - **原理解析**：由于单片机循环速度极快，采样时间 $T_s$ 极短。在极短时间内，编码器哪怕只有 1 位的信号跳变噪声，除以微小的 $T_s$ 后误差也会被线性放大成剧烈抖动的速度毛刺。因此必须引入低通滤波器，让系统平滑地“追赶”并趋近真实速度。
 - **底层实现** (`DengFOC.cpp` & `lowpass_filter.cpp`)：
   ```cpp
-// 1. 在 DengFOC.cpp 中静态初始化一个时间常数为 10ms (0.01) 的滤波器
-LowPassFilter M0_Vel_Flt = LowPassFilter(0.01); 
+  // 1. 在 DengFOC.cpp 中静态初始化一个时间常数为 10ms (0.01) 的滤波器
+  LowPassFilter M0_Vel_Flt = LowPassFilter(0.01); 
 
-float DFOC_M0_Velocity() {
-  float vel_M0_ori = S0.getVelocity();              // 获取微分算出的原始多噪速度
-  float vel_M0_flit = M0_Vel_Flt(DIR * vel_M0_ori);   // 送入低通滤波器进行平滑追赶
-  return vel_M0_flit;                               // 返回完美趋近真实值的平滑速度
-}
+  float DFOC_M0_Velocity() {
+    float vel_M0_ori = S0.getVelocity();              // 获取微分算出的原始多噪速度
+    float vel_M0_flit = M0_Vel_Flt(DIR * vel_M0_ori);   // 送入低通滤波器进行平滑追赶
+    return vel_M0_flit;                               // 返回完美趋近真实值的平滑速度
+  }
   ```
+
 ### 3. 速度 PID 控制器（误差纠正核心）
 - **框图位置**：【P控制器（最好是PI）】蓝框环节
 - **原理解析**：系统通过 `(期望速度 - 编码器测出速度)` 计算出当前的运动误差，由 PID 控制器根据误差大小和持续时间，决定给电机追加多少力矩。
 - **底层实现** (`pid.cpp` & `DengFOC.cpp`)：
   ```cpp
-// 在 pid.cpp 中，核心运算逻辑包含了 P、I、D 三项的累加和限幅
-float PIDController::operator() (float error){
-    float proportional = P * error; // P 环：当前有误差立刻出力
+  // 在 pid.cpp 中，核心运算逻辑包含了 P、I、D 三项的累加和限幅
+  float PIDController::operator() (float error){
+      float proportional = P * error; // P 环：当前有误差立刻出力
 
-    // I 环（积分）：误差不消除，出力随时间不断累加
-    float integral = integral_prev + I * Ts * 0.5f * (error + error_prev); 
-    integral = _constrain(integral, -limit, limit); // 积分抗饱和限幅
+      // I 环（积分）：误差不消除，出力随时间不断累加
+      float integral = integral_prev + I * Ts * 0.5f * (error + error_prev); 
+      integral = _constrain(integral, -limit, limit); // 积分抗饱和限幅
 
-    float derivative = D * (error - error_prev) / Ts; // D 环：阻碍速度突变
+      float derivative = D * (error - error_prev) / Ts; // D 环：阻碍速度突变
 
-    float output = proportional + integral + derivative;
-    output = _constrain(output, -limit, limit); // 输出电压限幅
-    return output;
-}
+      float output = proportional + integral + derivative;
+      output = _constrain(output, -limit, limit); // 输出电压限幅
+      return output;
+  }
   ```
 ## 二、 改变的一个部分
 除了新增的反馈闭环，系统的底层**执行端输入**发生了根本性的改变：
@@ -260,19 +261,20 @@ float PIDController::operator() (float error){
     - **现在（速度闭环模式）**：用户输入的控制量变成了“期望速度（Target）”**。用户不再能直接决定驱动器输出多少伏电压，$U_q$ 电压变成了由 PID 控制器根据当前的阻力和速度误差**自动计算出来的动态电压。
 - **底层接口对比** (`DengFOC.cpp`)：
   ```cpp
-// 过去：纯力矩模式（用户直接输入目标电压 Target）
-void DFOC_M0_setTorque(float Target) {
-  setTorque(Target, _electricalAngle()); // 这里的 Target 直接就是输出电压
-}
+  // 过去：纯力矩模式（用户直接输入目标电压 Target）
+  void DFOC_M0_setTorque(float Target) {
+    setTorque(Target, _electricalAngle()); // 这里的 Target 直接就是输出电压
+  }
 
-// 现在：速度闭环模式（用户输入目标速度 Target，电压改由 PID 运算得出）
-void DFOC_M0_setVelocity(float Target) {
-  // 1. (Target - DFOC_M0_Velocity()) 算出速度误差
-  // 2. 将误差喂给 DFOC_M0_VEL_PID() 函数
-  // 3. PID 运算出的 output 结果，作为新的 Uq 力矩电压传给 setTorque 执行
-  setTorque(DFOC_M0_VEL_PID(Target - DFOC_M0_Velocity()), _electricalAngle());   
-}
+  // 现在：速度闭环模式（用户输入目标速度 Target，电压改由 PID 运算得出）
+  void DFOC_M0_setVelocity(float Target) {
+    // 1. (Target - DFOC_M0_Velocity()) 算出速度误差
+    // 2. 将误差喂给 DFOC_M0_VEL_PID() 函数
+    // 3. PID 运算出的 output 结果，作为新的 Uq 力矩电压传给 setTorque 执行
+    setTorque(DFOC_M0_VEL_PID(Target - DFOC_M0_Velocity()), _electricalAngle());   
+  }
   ```
+
 ## 电流闭环：
 
 ### 1. 电流采样：如何把电流“变成”数字？

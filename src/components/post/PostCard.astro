@@ -20,7 +20,7 @@ const minutes = readingTime(post.body);
   <a class="card__link" href={href}>
     {cover && (
       <div class="card__media">
-        <Image src={cover} alt="" widths={[320, 640, 960]} sizes="(max-width: 620px) 92vw, 320px" loading="lazy" />
+        <Image src={cover} alt="" widths={[320, 640, 960]} sizes="(max-width: 620px) calc(100vw - 32px), (max-width: 671px) calc(100vw - 48px), (max-width: 995px) calc((100vw - 72px) / 2), (max-width: 1180px) calc((100vw - 96px) / 3), 362px" loading="lazy" />
       </div>
     )}
 

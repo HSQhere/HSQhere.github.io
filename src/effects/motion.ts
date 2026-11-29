@@ -1,24 +1,31 @@
 /**
  * motion.ts — the only place animation lives.
  *
- * House rules (HANDOFF §4):
- *   1. no requestAnimationFrame — every tween is a setInterval
- *   2. no @keyframes for anything data-driven — clock, parallax, intro, reveal
- *   3. every loop self-clears when nothing is moving, and every entry point
- *      bails out when prefers-reduced-motion is set
- *   4. the site navigates client-side, so every binding made here goes through
- *      `listen` / `onTeardown` and is undone before the next swap — see page.ts
+ * House rules:
+ *   1. continuous effects share the paint-aligned loop in frame.ts
+ *   2. every loop stops when it is invisible, idle, or reduced motion is set
+ *   3. the site navigates client-side, so page-scoped bindings go through
+ *      `listen` / `onTeardown` and are undone before the next swap
  */
 
-import { addCleanup, bootPage, register } from './page';
+import { addCleanup, bootPage, isNav, register } from './page';
+import { addFrameTask, frameLerp } from './frame';
 import { joinAudioBus } from './audio-bus';
 
 const REDUCE = '(prefers-reduced-motion: reduce)';
+const motionPreference = window.matchMedia(REDUCE);
 
-const prefersReduced = () =>
-  typeof window !== 'undefined' && window.matchMedia(REDUCE).matches;
+const prefersReduced = () => motionPreference.matches;
 
 const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+
+const motionMs = (name: string, fallback: number) => {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  if (!raw) return fallback;
+  const value = Number.parseFloat(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return raw.endsWith('ms') ? value : value * 1000;
+};
 
 const lerp = (a: number, b: number, k: number) => {
   const v = a + (b - a) * k;
@@ -76,6 +83,36 @@ const listen = <E extends Event = Event>(
 /** register an undo for something that cannot unbind itself (a timer) */
 const onTeardown = (fn: () => void) => addCleanup(fn);
 
+/** One cleanup per feature, however often its animation stops and restarts. */
+const createFrameLoop = (update: (dt: number, now: number) => boolean | void) => {
+  let running = false;
+  let stopFrame: (() => void) | null = null;
+
+  const stop = () => {
+    running = false;
+    stopFrame?.();
+    stopFrame = null;
+  };
+
+  const kick = () => {
+    if (running) return;
+    running = true;
+    stopFrame = addFrameTask((dt, now) => {
+      if (!running) return false;
+      const keepGoing = update(dt, now);
+      if (keepGoing === false) {
+        running = false;
+        stopFrame = null;
+        return false;
+      }
+      return true;
+    });
+  };
+
+  onTeardown(stop);
+  return { kick, stop };
+};
+
 /* ------------------------------------------------------------------ *
  * 0. shared aim — one -1..1 vector, written by the pointer or by the
  *    gyroscope. Everything that used to listen for `pointermove` now
@@ -88,11 +125,10 @@ const aim = { x: 0, y: 0, source: 'pointer' as AimSource, gyro: false };
 const aimHooks = new Set<() => void>();
 
 const writeAim = (x: number, y: number, source: AimSource) => {
+  if (prefersReduced()) return;
   aim.x = x;
   aim.y = y;
   aim.source = source;
-  document.documentElement.style.setProperty('--pointer-x', x.toFixed(4));
-  document.documentElement.style.setProperty('--pointer-y', y.toFixed(4));
   aimHooks.forEach((fn) => fn());
 };
 
@@ -103,7 +139,7 @@ function initPointerAim() {
     'pointermove',
     (e) => {
       /* once the gyro is running on a phone, a stray tap should not fight it */
-      if (aim.gyro) return;
+      if (aim.gyro || prefersReduced()) return;
       writeAim(
         (e.clientX / window.innerWidth) * 2 - 1,
         (e.clientY / window.innerHeight) * 2 - 1,
@@ -120,11 +156,10 @@ function initPointerAim() {
  *  means the parallax and the card tilt can be driven — and demonstrated —
  *  before any permission is granted. */
 function initTouchAim() {
-  if (prefersReduced()) return;
   if (!(navigator.maxTouchPoints > 0 || 'ontouchstart' in window)) return;
 
   const steer = (t: Touch) => {
-    if (aim.gyro) return;
+    if (aim.gyro || prefersReduced()) return;
     writeAim(
       clamp((t.clientX / window.innerWidth) * 2 - 1, -1, 1),
       clamp((t.clientY / window.innerHeight) * 2 - 1, -1, 1),
@@ -154,7 +189,7 @@ function initTouchAim() {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. parallax — pointer + scroll driven, setInterval(16)
+ * 1. parallax — pointer + scroll driven by the shared frame loop
  * ------------------------------------------------------------------ */
 
 type Layer = { el: HTMLElement; fx: number; fy: number; fz: number; spin?: number };
@@ -163,9 +198,9 @@ function initParallax() {
   const root = document.querySelector<HTMLElement>('[data-parallax]');
   if (!root) return;
 
-  const pick = (sel: string, fx: number, fy: number, fz: number, spin?: number) => {
+  const pick = (sel: string, fx: number, fy: number, fz: number) => {
     const el = root.querySelector<HTMLElement>(sel);
-    return el ? ({ el, fx, fy, fz, spin } as Layer) : null;
+    return el ? ({ el, fx, fy, fz } as Layer) : null;
   };
 
   const layers = [
@@ -181,78 +216,71 @@ function initParallax() {
 
   if (!layers.length) return;
 
-  if (prefersReduced()) {
+  let cx = 0, cy = 0, tx = 0, ty = 0, sc = window.scrollY, tsc = window.scrollY;
+  let visible = true;
+  const photo = layers.find((l) => l.el.dataset.pl === 'photo');
+
+  const reset = () => {
     layers.forEach((l) => {
       l.el.style.setProperty('--plx', '0px');
       l.el.style.setProperty('--ply', '0px');
     });
-    return;
-  }
+    photo?.el.style.setProperty('--pls', '1.05');
+  };
 
-  let cx = 0, cy = 0, tx = 0, ty = 0, sc = 0, tsc = 0;
-  let running = false;
-  let id = 0;
-
-  /* the parallax writes custom properties, never `transform` — the CSS owns the
-     transform so positioning, rotation and scale keep composing with the motion */
-  const apply = () => {
-    cx = lerp(cx, tx, 0.08);
-    cy = lerp(cy, ty, 0.08);
-    sc = lerp(sc, tsc, 0.1);
+  /* CSS owns the composed transform; the shared frame loop only feeds it. */
+  const loop = createFrameLoop((dt) => {
+    cx = lerp(cx, tx, frameLerp(0.08, dt));
+    cy = lerp(cy, ty, frameLerp(0.08, dt));
+    sc = lerp(sc, tsc, frameLerp(0.1, dt));
 
     for (const l of layers) {
       l.el.style.setProperty('--plx', `${(cx * l.fx).toFixed(2)}px`);
       l.el.style.setProperty('--ply', `${(cy * l.fy + sc * l.fz).toFixed(2)}px`);
     }
+    photo?.el.style.setProperty('--pls', String(1.05 + Math.abs(cx) * 0.02));
 
-    const photo = layers.find((l) => l.el.dataset.pl === 'photo');
-    if (photo) {
-      photo.el.style.setProperty('--pls', String(1.05 + Math.abs(cx) * 0.02));
-    }
-
-    if (
+    return !(
       Math.abs(tx - cx) < 0.0005 &&
       Math.abs(ty - cy) < 0.0005 &&
       Math.abs(tsc - sc) < 0.0005
-    ) {
-      running = false;
-      clearInterval(id);
-    }
-  };
+    );
+  });
 
-  const kick = () => {
-    if (running) return;
-    running = true;
-    id = window.setInterval(apply, 16);
-    onTeardown(() => {
-      running = false;
-      clearInterval(id);
-    });
-  };
-
-  /* the parallax no longer listens for the pointer itself — it reads the shared
-     aim vector, which the mouse OR the gyroscope may be writing */
   const sync = () => {
     tx = aim.x;
     ty = aim.y;
-    kick();
+    if (visible && !prefersReduced()) loop.kick();
   };
   aimHooks.add(sync);
   onTeardown(() => aimHooks.delete(sync));
 
-  listen(
-    window,
-    'scroll',
-    () => {
-      tsc = window.scrollY;
-      document.documentElement.style.setProperty('--scroll-shift', String(tsc));
-      kick();
-    },
-    { passive: true }
-  );
+  listen(window, 'scroll', () => {
+    tsc = window.scrollY;
+    if (visible && !prefersReduced()) loop.kick();
+  }, { passive: true });
 
-  tsc = window.scrollY;
-  kick();
+  listen(motionPreference, 'change', () => {
+    if (prefersReduced()) {
+      loop.stop();
+      reset();
+    } else if (visible) {
+      loop.kick();
+    }
+  });
+
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (!visible) loop.stop();
+      else if (!prefersReduced()) loop.kick();
+    }, { rootMargin: '100px' });
+    io.observe(root);
+    onTeardown(() => io.disconnect());
+  }
+
+  if (prefersReduced()) reset();
+  else loop.kick();
 }
 
 /* ------------------------------------------------------------------ *
@@ -261,83 +289,76 @@ function initParallax() {
 
 function initTilt() {
   const card = document.querySelector<HTMLElement>('[data-tilt]');
-  if (!card || prefersReduced()) return;
+  if (!card) return;
 
   const host = card.parentElement ?? card;
   let rx = 0, ry = 0, sxs = 0, sys = 0;
   let trx = 0, try_ = 0, tsx = 0, tsy = 0;
-  let running = false;
-  let id = 0;
+  let rect: DOMRect | null = null;
 
-  const apply = () => {
-    rx = lerp(rx, trx, 0.12);
-    ry = lerp(ry, try_, 0.12);
-    sxs = lerp(sxs, tsx, 0.12);
-    sys = lerp(sys, tsy, 0.12);
+  const paint = () => {
     card.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
     card.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
     card.style.setProperty('--sx', sxs.toFixed(3));
     card.style.setProperty('--sy', sys.toFixed(3));
+  };
 
-    if (
+  const loop = createFrameLoop((dt) => {
+    const ease = frameLerp(0.12, dt);
+    rx = lerp(rx, trx, ease);
+    ry = lerp(ry, try_, ease);
+    sxs = lerp(sxs, tsx, ease);
+    sys = lerp(sys, tsy, ease);
+    paint();
+
+    return !(
       Math.abs(trx - rx) < 0.01 &&
       Math.abs(try_ - ry) < 0.01 &&
       Math.abs(tsx - sxs) < 0.001 &&
       Math.abs(tsy - sys) < 0.001
-    ) {
-      running = false;
-      clearInterval(id);
-    }
-  };
+    );
+  });
 
-  const kick = () => {
-    if (running) return;
-    running = true;
-    id = window.setInterval(apply, 16);
-    onTeardown(() => {
-      running = false;
-      clearInterval(id);
-    });
-  };
-
-  /* a phone has no hover and no pointer trail, so the card leans with the
-     device — or the finger — instead: same numbers, fed from the shared aim
-     vector. The pointer branch below still owns the desktop case. */
   const sync = () => {
-    if (aim.source === 'pointer') return;
+    if (aim.source === 'pointer' || prefersReduced()) return;
     try_ = aim.x * 12;
     trx = -aim.y * 12;
     tsx = aim.x * 2;
     tsy = aim.y * 1.8;
-    kick();
+    loop.kick();
   };
   aimHooks.add(sync);
   onTeardown(() => aimHooks.delete(sync));
 
-  listen<PointerEvent>(
-    host,
-    'pointermove',
-    (e) => {
-      if (aim.source !== 'pointer') return;
-      const r = host.getBoundingClientRect();
-      const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
-      const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
-      try_ = nx * 12;
-      trx = -ny * 12;
-      tsx = nx * 2;
-      tsy = ny * 1.8;
-      kick();
-    },
-    { passive: true }
-  );
+  listen(host, 'pointerenter', () => { rect = host.getBoundingClientRect(); });
+  listen<PointerEvent>(host, 'pointermove', (e) => {
+    if (aim.source !== 'pointer' || prefersReduced()) return;
+    rect ??= host.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    try_ = nx * 12;
+    trx = -ny * 12;
+    tsx = nx * 2;
+    tsy = ny * 1.8;
+    loop.kick();
+  }, { passive: true });
 
   listen(host, 'pointerleave', () => {
-    if (aim.source === 'gyro') return;
+    rect = null;
+    if (aim.source === 'gyro' || prefersReduced()) return;
     trx = 0;
     try_ = 0;
     tsx = 0;
     tsy = 0;
-    kick();
+    loop.kick();
+  });
+  listen(window, 'resize', () => { rect = null; }, { passive: true });
+  listen(window, 'scroll', () => { rect = null; }, { passive: true });
+  listen(motionPreference, 'change', () => {
+    if (!prefersReduced()) return;
+    loop.stop();
+    rx = ry = sxs = sys = trx = try_ = tsx = tsy = 0;
+    paint();
   });
 }
 
@@ -362,17 +383,20 @@ type PermResult = 'granted' | 'denied' | 'default';
  *  calibrated baseline and its listeners all have to survive a navigation, so
  *  it wires itself once per session and never tears down. */
 let gyroBooted = false;
+let gyroBindUi: (() => void) | null = null;
 
 function initGyro() {
-  if (gyroBooted) return;
-  if (prefersReduced()) return;
+  if (gyroBooted) {
+    gyroBindUi?.();
+    return;
+  }
   if (typeof window.DeviceOrientationEvent === 'undefined') return;
   /* desktop browsers expose the constructor but never emit readings */
   if (!(navigator.maxTouchPoints > 0 || 'ontouchstart' in window)) return;
   gyroBooted = true;
 
-  const btn = document.querySelector<HTMLElement>('[data-gyro]');
-  const label = document.querySelector<HTMLElement>('[data-gyro-label]');
+  let btn: HTMLElement | null = null;
+  let label: HTMLElement | null = null;
 
   const DOE = window.DeviceOrientationEvent as unknown as {
     requestPermission?: (absolute?: boolean) => Promise<PermResult>;
@@ -398,6 +422,7 @@ function initGyro() {
      Callers hand over device-frame roll (x) and pitch (y), so the portrait /
      landscape swap happens at the source and this stays a pure calibrator. */
   const push = (x: number, y: number) => {
+    if (prefersReduced() || aimHooks.size === 0) return;
     if (!base) base = { x, y };
 
     let dx = x - base.x;
@@ -415,7 +440,7 @@ function initGyro() {
   };
 
   const markOn = () => {
-    if (reading) return;
+    if (reading || prefersReduced()) return;
     reading = true;
     aim.gyro = true;
     document.documentElement.dataset.aim = 'gyro';
@@ -494,8 +519,15 @@ function initGyro() {
     window.addEventListener('devicemotion', onMotion, { passive: true });
   };
 
+  const detach = () => {
+    window.removeEventListener('deviceorientation', onOrient);
+    window.removeEventListener('deviceorientationabsolute', onOrient as EventListener);
+    window.removeEventListener('devicemotion', onMotion);
+    listening = false;
+  };
+
   const listen = () => {
-    if (listening) return;
+    if (listening || prefersReduced()) return;
     listening = true;
     attach();
   };
@@ -505,10 +537,8 @@ function initGyro() {
      Costs nothing and it is the difference between "works" and "never fires"
      on some point releases. */
   const relisten = () => {
-    window.removeEventListener('deviceorientation', onOrient);
-    window.removeEventListener('deviceorientationabsolute', onOrient as EventListener);
-    window.removeEventListener('devicemotion', onMotion);
-    attach();
+    detach();
+    listen();
     armWatchdog();
   };
 
@@ -539,8 +569,12 @@ function initGyro() {
     return ok ? 'granted' : 'denied';
   };
 
+  let detachAuto = () => {};
+
   const onTap = () => {
+    if (prefersReduced()) return;
     asked = true;
+    detachAuto();
     listen();
     /* only start complaining AFTER the promise settles — a slow permission
        dialog would otherwise trip the watchdog and show a denial that never
@@ -567,12 +601,13 @@ function initGyro() {
   }
 
   const onFirstGesture = (e?: Event) => {
-    if (asked || autoDone) return;
+    if (asked || autoDone || prefersReduced()) return;
     /* never steal a tap that belongs to a link or a control — the iOS sheet
        would swallow the navigation the visitor actually intended */
     const t = e?.target;
     if (t instanceof Element && t.closest('a, button, input, textarea, select, label')) return;
     autoDone = true;
+    detachAuto();
     try {
       sessionStorage.setItem(AUTO_KEY, '1');
     } catch {
@@ -580,6 +615,21 @@ function initGyro() {
     }
     onTap();
   };
+
+  const onAutoScroll = () => {
+    if (window.scrollY > 40) onFirstGesture();
+  };
+  if (!autoDone) {
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('touchstart', onFirstGesture, { passive: true });
+    window.addEventListener('scroll', onAutoScroll, { passive: true });
+    detachAuto = () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('touchstart', onFirstGesture);
+      window.removeEventListener('scroll', onAutoScroll);
+      detachAuto = () => {};
+    };
+  }
 
   /* ?motion=debug — a live readout, so a handset that stays silent can be
      diagnosed without attaching a cable to it */
@@ -597,106 +647,82 @@ function initGyro() {
     };
   }
 
-  /* Listen immediately on every handset. iOS 13+ refuses to hand over a
-     reading until requestPermission() has been called from inside a real
-     tap, and it rejects outright if that call happens at load — so the tap
-     affordance is the whole point. If permission was already granted on a
-     previous visit the readings simply start, markOn() hides the prompt, and
-     no dialog ever appears. */
-  listen();
-  armWatchdog();
-  btn?.addEventListener('click', onTap);
-
-  /* bind the one-shot auto-ask to the first real gesture */
-  window.addEventListener('pointerdown', onFirstGesture, { passive: true });
-  window.addEventListener('touchstart', onFirstGesture, { passive: true });
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (window.scrollY > 40) onFirstGesture();
-    },
-    { passive: true }
-  );
-}
-
-/* ------------------------------------------------------------------ *
- * 3. header condense + hero fade
- * ------------------------------------------------------------------ */
-
-function initScrollChrome() {
-  const header = document.querySelector<HTMLElement>('[data-header]');
-  const hero = document.querySelector<HTMLElement>('[data-hero]');
-  if (!header && !hero) return;
-
-  let raf = 0;
-  const run = () => {
-    const y = window.scrollY;
-
-    if (header) {
-      header.classList.toggle('is-solid', y > 40);
-    }
-
-    if (hero) {
-      const hh = hero.offsetHeight || 1;
-      const p = clamp((y - hh * 0.55) / (hh * 0.45));
-      hero.style.setProperty('--hero-fade', String(1 - p * 0.5));
-    }
-
-    raf = 0;
+  gyroBindUi = () => {
+    btn = document.querySelector<HTMLElement>('[data-gyro]');
+    label = document.querySelector<HTMLElement>('[data-gyro-label]');
+    btn?.addEventListener('click', onTap);
+    addCleanup(() => {
+      btn?.removeEventListener('click', onTap);
+      btn = null;
+      label = null;
+    });
   };
+  gyroBindUi();
 
-  listen(
-    window,
-    'scroll',
-    () => {
-      if (!raf) raf = window.setTimeout(run, 16);
-    },
-    { passive: true }
-  );
+  motionPreference.addEventListener('change', () => {
+    if (prefersReduced()) {
+      detach();
+      reading = false;
+      aim.gyro = false;
+      base = null;
+      delete document.documentElement.dataset.aim;
+      clearTimeout(watchdog);
+      if (btn) btn.hidden = true;
+    } else {
+      listen();
+      armWatchdog();
+    }
+  });
 
-  run();
+  /* Permission and calibration survive navigation; only the prompt is rebound. */
+  listen();
+  if (!prefersReduced()) armWatchdog();
 }
 
 /* ------------------------------------------------------------------ *
- * 4. hero entrance + section reveal
+ * 3. hero entrance + section reveal
  * ------------------------------------------------------------------ */
+
+let heroPlayed = false;
 
 function initHeroIn() {
+  if (heroPlayed || isNav() || prefersReduced()) return;
+  heroPlayed = true;
+
+  const animations: Animation[] = [];
   const copy = document.querySelector<HTMLElement>('[data-hero-copy]');
   const pet = document.querySelector<HTMLElement>('[data-hero-pet]');
+  const duration = motionMs('--dur-slow', 520);
+  const easing = 'cubic-bezier(.22,1,.36,1)';
 
   if (copy) {
-    const kids = Array.from(copy.children) as HTMLElement[];
-    kids.forEach((el, i) => {
-      el.style.opacity = '0';
-      el.style.transform = 'translateY(20px)';
-      el.style.transition = `opacity .8s cubic-bezier(.22,1,.36,1) ${80 + i * 90}ms, transform .8s cubic-bezier(.22,1,.36,1) ${80 + i * 90}ms`;
-    });
-    later(() => {
-      kids.forEach((el) => {
-        el.style.opacity = '1';
-        el.style.transform = 'none';
-      });
-    }, 60);
+    animations.push(...Array.from(copy.children).map((el, i) =>
+      el.animate(
+        [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }],
+        { duration, delay: 40 + i * 60, easing, fill: 'backwards' }
+      )
+    ));
+  }
+  if (pet) {
+    animations.push(pet.animate(
+      [{ opacity: 0 }, { opacity: 1 }],
+      { duration, delay: 180, easing, fill: 'backwards' }
+    ));
   }
 
-  /* the pet card's transform belongs to the stylesheet (it carries the ring
-     offset and the parallax vars) — only opacity is animated here */
-  if (pet) {
-    pet.style.opacity = '0';
-    pet.style.transition = 'opacity .9s cubic-bezier(.22,1,.36,1) 260ms';
-    later(() => {
-      pet.style.opacity = '1';
-    }, 60);
-  }
+  onTeardown(() => animations.forEach((animation) => animation.cancel()));
+  listen(motionPreference, 'change', () => {
+    if (prefersReduced()) animations.forEach((animation) => animation.cancel());
+  });
 }
 
 function initReveal() {
   const items = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
   if (!items.length) return;
 
+  const showAll = () => items.forEach((el) => el.classList.add('is-in'));
   if (prefersReduced() || !('IntersectionObserver' in window)) {
-    items.forEach((el) => el.classList.add('is-in'));
+    showAll();
     return;
   }
 
@@ -706,17 +732,21 @@ function initReveal() {
         if (!entry.isIntersecting) continue;
         const el = entry.target as HTMLElement;
         const idx = Number(el.dataset.reveal || 0);
-        later(() => el.classList.add('is-in'), idx * 80);
+        later(() => el.classList.add('is-in'), idx * 60);
         io.unobserve(el);
       }
     },
-    { rootMargin: '0px 0px -18% 0px' }
+    { rootMargin: '0px 0px -12% 0px' }
   );
 
   items.forEach((el) => io.observe(el));
   onTeardown(() => io.disconnect());
-
-  later(() => items.forEach((el) => el.classList.add('is-in')), 1600);
+  listen(motionPreference, 'change', () => {
+    if (prefersReduced()) {
+      io.disconnect();
+      showAll();
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -753,45 +783,54 @@ function paintColon(el: HTMLElement, on: boolean) {
   el.classList.toggle('is-on', on);
 }
 
-function tickClock() {
-  const now = new Date();
-  const hh = pad(now.getHours());
-  const mm = pad(now.getMinutes());
-  const ss = pad(now.getSeconds());
-  const stamp = `${hh}:${mm}`;
-
-  /* seven-segment digits: h1 h2 m1 m2 s1 s2 */
-  const digits = hh + mm + ss;
-  document.querySelectorAll<HTMLElement>('[data-led]').forEach((el, i) => {
-    paintDigit(el, digits[i] ?? ' ');
-  });
-
-  /* the two colons blink once a second — the classic digital-watch tell */
-  const blink = now.getSeconds() % 2 === 0;
-  document.querySelectorAll<HTMLElement>('[data-colon]').forEach((el, i) => {
-    paintColon(el, i === 1 ? true : blink);
-  });
-
-  document.querySelectorAll<HTMLElement>('[data-clock-time]').forEach((el) => {
-    el.textContent = stamp;
-  });
-  document.querySelectorAll<HTMLElement>('[data-clock-sec]').forEach((el) => {
-    el.textContent = ss;
-  });
-  document.querySelectorAll<HTMLElement>('[data-clock-date]').forEach((el) => {
-    el.textContent = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())} ${WEEK[now.getDay()]}`;
-  });
-  document.querySelectorAll<HTMLElement>('[data-clock-greet]').forEach((el) => {
-    const h = now.getHours();
-    el.textContent = h < 5 ? '夜深了' : h < 11 ? '早安' : h < 14 ? '午安' : h < 19 ? '下午好' : '晚安';
-  });
-}
-
 function initClock() {
-  if (!document.querySelector('[data-clock-time]')) return;
-  tickClock();
-  const id = window.setInterval(tickClock, 1000);
-  onTeardown(() => clearInterval(id));
+  const digitsEls = Array.from(document.querySelectorAll<HTMLElement>('[data-led]'));
+  const colonEls = Array.from(document.querySelectorAll<HTMLElement>('[data-colon]'));
+  const timeEls = Array.from(document.querySelectorAll<HTMLElement>('[data-clock-time]'));
+  const secEls = Array.from(document.querySelectorAll<HTMLElement>('[data-clock-sec]'));
+  const dateEls = Array.from(document.querySelectorAll<HTMLElement>('[data-clock-date]'));
+  const greetEls = Array.from(document.querySelectorAll<HTMLElement>('[data-clock-greet]'));
+  if (!timeEls.length && !digitsEls.length) return;
+
+  let previousDigits = '';
+  let previousBlink: boolean | null = null;
+  const tick = () => {
+    const now = new Date();
+    const hh = pad(now.getHours());
+    const mm = pad(now.getMinutes());
+    const ss = pad(now.getSeconds());
+    const stamp = `${hh}:${mm}`;
+    const digits = hh + mm + ss;
+
+    digitsEls.forEach((el, i) => {
+      if (digits[i] !== previousDigits[i]) paintDigit(el, digits[i] ?? ' ');
+    });
+    previousDigits = digits;
+
+    const blink = now.getSeconds() % 2 === 0;
+    if (blink !== previousBlink) {
+      colonEls.forEach((el, i) => paintColon(el, i === 1 ? true : blink));
+      previousBlink = blink;
+    }
+    timeEls.forEach((el) => { if (el.textContent !== stamp) el.textContent = stamp; });
+    secEls.forEach((el) => { if (el.textContent !== ss) el.textContent = ss; });
+
+    const date = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())} ${WEEK[now.getDay()]}`;
+    dateEls.forEach((el) => { if (el.textContent !== date) el.textContent = date; });
+    const h = now.getHours();
+    const greeting = h < 5 ? '夜深了' : h < 11 ? '早安' : h < 14 ? '午安' : h < 19 ? '下午好' : '晚安';
+    greetEls.forEach((el) => { if (el.textContent !== greeting) el.textContent = greeting; });
+  };
+
+  let id = 0;
+  const stop = () => { clearInterval(id); id = 0; };
+  const start = () => {
+    tick();
+    if (!id && !document.hidden) id = window.setInterval(tick, 1000);
+  };
+  listen(document, 'visibilitychange', () => document.hidden ? stop() : start());
+  onTeardown(stop);
+  start();
 }
 /* ------------------------------------------------------------------ *
  * 6. 一言 — local fallback paints first, network never blocks
@@ -816,12 +855,16 @@ function initQuote() {
   }
 
   let reqId = 0;
+  let controller: AbortController | null = null;
   const load = async () => {
     const mine = ++reqId;
+    controller?.abort();
+    controller = new AbortController();
     try {
       const res = await fetch('https://v1.hitokoto.cn/?encode=json', {
         mode: 'cors',
         cache: 'no-store',
+        signal: controller.signal,
       });
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as { hitokoto?: string; from?: string };
@@ -834,6 +877,10 @@ function initQuote() {
 
   later(load, 2600);
   if (box) listen(box, 'click', load);
+  onTeardown(() => {
+    reqId += 1;
+    controller?.abort();
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -849,110 +896,94 @@ function initIntro() {
   const veilL = intro.querySelector<HTMLElement>('[data-veil="left"]');
   const veilR = intro.querySelector<HTMLElement>('[data-veil="right"]');
   const skip = intro.querySelector<HTMLButtonElement>('[data-intro-skip]');
+  const background = [
+    ...Array.from(document.querySelectorAll<HTMLElement>('.u-skip, .header, footer, [data-dock]')),
+    ...Array.from(document.querySelectorAll<HTMLElement>('#main > :not([data-intro])')),
+  ];
+  const previousInert = background.map((el) => el.inert);
 
-  const finish = () => {
+  let finished = false;
+  let startTimer = 0;
+  let started = 0;
+  let loop: ReturnType<typeof createFrameLoop> | null = null;
+
+  const finish = (restoreFocus = true) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(startTimer);
+    loop?.stop();
     intro.classList.add('is-off');
     intro.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('is-locked');
+    background.forEach((el, i) => { el.inert = previousInert[i]; });
+
+    if (restoreFocus && intro.contains(document.activeElement)) {
+      const main = document.querySelector<HTMLElement>('#main');
+      if (main) {
+        main.tabIndex = -1;
+        main.focus({ preventScroll: true });
+      }
+    }
   };
 
-  /* the overlay is a first-paint-of-the-session thing; with client-side
-     navigation the homepage can be re-entered, and replaying the intro on
-     every return would be unbearable */
-  if (sessionStorage.getItem('hsq-intro') === 'done') {
-    finish();
-    return;
-  }
-  sessionStorage.setItem('hsq-intro', 'done');
-
-  if (prefersReduced()) {
-    finish();
+  try {
+    if (sessionStorage.getItem('hsq-intro') === 'done' || prefersReduced()) {
+      finish(false);
+      return;
+    }
+    sessionStorage.setItem('hsq-intro', 'done');
+  } catch {
+    /* Storage can be denied in privacy contexts; never leave a blocking veil. */
+    finish(false);
     return;
   }
 
   document.body.classList.add('is-locked');
-  onTeardown(() => {
-    document.body.classList.remove('is-locked');
-  });
+  background.forEach((el) => { el.inert = true; });
+  onTeardown(() => finish(false));
 
-  let done = false;
-  const run = () => {
-    if (done) return;
-    done = true;
-
+  loop = createFrameLoop((_dt, now) => {
+    const elapsed = now - started;
     if (head) {
-      const t0 = performance.now();
-      const tw = window.setInterval(() => {
-        const p = clamp((performance.now() - t0) / 700);
-        head.style.opacity = String(p);
-        head.style.transform = `translateY(${14 * (1 - p)}px) scale(${0.84 + 0.16 * p})`;
-        if (p >= 1) clearInterval(tw);
-      }, 16);
+      const p = clamp(elapsed / 700);
+      head.style.opacity = String(p);
+      head.style.transform = `translateY(${14 * (1 - p)}px) scale(${0.84 + 0.16 * p})`;
     }
 
     letters.forEach((el, idx) => {
-      later(() => {
-        const t0 = performance.now();
-        const dur = 520;
-        const tw = window.setInterval(() => {
-          const p = clamp((performance.now() - t0) / dur);
-          const e = easeOutCubic(p);
-          const pop = Math.sin(p * Math.PI) * 0.16;
-          el.style.opacity = String(p);
-          el.style.transform = `translateY(${20 * (1 - e)}px) scale(${0.5 + 0.5 * e + pop}) rotate(${-7 * (1 - e)}deg)`;
-          if (p >= 1) clearInterval(tw);
-        }, 16);
-      }, 170 + idx * 92);
-    });
-
-    later(() => {
-      letters.forEach((el, idx) => {
-        later(() => {
-          const t0 = performance.now();
-          const tw = window.setInterval(() => {
-            const p = clamp((performance.now() - t0) / 460);
-            el.style.opacity = String(1 - p);
-            el.style.transform = `translateY(${-16 * p}px)`;
-            if (p >= 1) clearInterval(tw);
-          }, 16);
-        }, idx * 26);
-      });
-    }, 1300);
-
-    later(() => {
-      [veilL, veilR].forEach((veil, i) => {
-        if (!veil) return;
-        const dir = i === 0 ? -1 : 1;
-        const t0 = performance.now();
-        const tw = window.setInterval(() => {
-          const p = clamp((performance.now() - t0) / 900);
-          veil.style.transform = `translateX(${dir * 103 * easeInOutQuad(p)}%)`;
-          if (p >= 1) clearInterval(tw);
-        }, 16);
-      });
-    }, 1540);
-
-    later(finish, 2440);
-  };
-
-  if (skip) {
-    listen(skip, 'click', () => {
-      clearTimers();
-      intro.classList.add('is-off');
-      intro.setAttribute('aria-hidden', 'true');
-      document.body.classList.remove('is-locked');
-      letters.forEach((el) => {
-        el.style.opacity = '1';
-        el.style.transform = 'none';
-      });
-      if (head) {
-        head.style.opacity = '1';
-        head.style.transform = 'none';
+      const enter = clamp((elapsed - (170 + idx * 92)) / 520);
+      const exit = clamp((elapsed - (1300 + idx * 26)) / 460);
+      if (exit > 0) {
+        el.style.opacity = String(1 - exit);
+        el.style.transform = `translateY(${-16 * exit}px)`;
+      } else {
+        const e = easeOutCubic(enter);
+        const pop = Math.sin(enter * Math.PI) * 0.16;
+        el.style.opacity = String(enter);
+        el.style.transform = `translateY(${20 * (1 - e)}px) scale(${0.5 + 0.5 * e + pop}) rotate(${-7 * (1 - e)}deg)`;
       }
     });
-  }
 
-  later(run, 200);
+    const veilProgress = clamp((elapsed - 1540) / 900);
+    if (veilL) veilL.style.transform = `translateX(${-103 * easeInOutQuad(veilProgress)}%)`;
+    if (veilR) veilR.style.transform = `translateX(${103 * easeInOutQuad(veilProgress)}%)`;
+
+    if (elapsed >= 2440) {
+      finish();
+      return false;
+    }
+    return true;
+  });
+
+  const run = () => {
+    started = performance.now();
+    loop?.kick();
+  };
+
+  if (skip) listen(skip, 'click', () => finish());
+  intro.tabIndex = -1;
+  (skip ?? intro).focus({ preventScroll: true });
+  startTimer = window.setTimeout(run, 200);
 }
 
 /* ------------------------------------------------------------------ *
@@ -989,8 +1020,8 @@ function initTape() {
 
   let index = 0;
   let spin = 0;
-  let reelTimer = 0;
-  let reelRunning = false;
+  let spinRight = 0;
+  let visible = true;
   let colonTimer = 0;
 
   const paintTrack = () => {
@@ -1002,53 +1033,51 @@ function initTape() {
     shell.dataset.tapeIndex = String(index);
   };
 
-  /* reels advance only while audio is actually running; the loop kills itself */
+  /* Each reel wraps at its own full turn, so neither one jumps mid-cycle. */
+  const reelLoop = createFrameLoop((dt) => {
+    if (audio.paused || audio.ended || prefersReduced() || !visible) return false;
+    const step = 156 * dt / 1000;
+    spin = (spin + step) % 360;
+    spinRight = (spinRight + step * 0.86) % 360;
+    reels.forEach((r, i) => {
+      r.style.setProperty('--spin', `${(i === 0 ? spin : spinRight).toFixed(1)}deg`);
+    });
+    return true;
+  });
   const spinReels = () => {
-    if (reelRunning) return;
-    reelRunning = true;
-    const perFrame = 2.6;
-    reelTimer = window.setInterval(() => {
-      spin = (spin + perFrame) % 360;
-      reels.forEach((r, i) => {
-        r.style.setProperty('--spin', `${(i === 0 ? spin : spin * 0.86).toFixed(1)}deg`);
-      });
-      if (audio.paused || audio.ended) {
-        reelRunning = false;
-        clearInterval(reelTimer);
-      }
-    }, 16);
+    if (!visible || document.hidden || prefersReduced()) return;
+    reelLoop.kick();
   };
-
-  const stopReels = () => {
-    reelRunning = false;
-    clearInterval(reelTimer);
-  };
+  const stopReels = () => reelLoop.stop();
 
   /* the cassette lives on the homepage only, so a navigation removes its
      nodes while these two loops would keep ticking against them */
   onTeardown(() => {
-    clearInterval(reelTimer);
+    stopReels();
     clearInterval(colonTimer);
     audio.pause();
   });
 
   const sync = () => {
     const playing = !audio.paused && !audio.ended;
+    const animate = playing && visible && !document.hidden && !prefersReduced();
     btn.setAttribute('aria-pressed', String(playing));
     btn.setAttribute('aria-label', playing ? '暂停音乐' : '播放音乐');
     shell.classList.toggle('is-playing', playing);
-    if (playing) {
+    if (animate) {
       spinReels();
       /* the LED-ish "REC" dot next to the counter blinks while playing */
-      clearInterval(colonTimer);
-      let on = true;
-      colonTimer = window.setInterval(() => {
-        on = !on;
-        shell.style.setProperty('--rec', on ? '1' : '.25');
-      }, 620);
+      if (!colonTimer) {
+        let on = true;
+        colonTimer = window.setInterval(() => {
+          on = !on;
+          shell.style.setProperty('--rec', on ? '1' : '.25');
+        }, 620);
+      }
     } else {
       stopReels();
       clearInterval(colonTimer);
+      colonTimer = 0;
       shell.style.setProperty('--rec', '1');
     }
   };
@@ -1066,21 +1095,32 @@ function initTape() {
     if (wasPlaying) play();
   };
 
-  btn.addEventListener('click', () => {
+  listen(btn, 'click', () => {
     if (audio.paused) play();
     else audio.pause();
   });
-  prevBtn?.addEventListener('click', () => step(-1));
-  nextBtn?.addEventListener('click', () => step(1));
+  if (prevBtn) listen(prevBtn, 'click', () => step(-1));
+  if (nextBtn) listen(nextBtn, 'click', () => step(1));
 
-  audio.addEventListener('play', sync);
-  audio.addEventListener('pause', sync);
-  audio.addEventListener('ended', () => {
+  listen(audio, 'play', sync);
+  listen(audio, 'pause', sync);
+  listen(audio, 'ended', () => {
     /* a cassette auto-reverses: roll on to the next track */
     index = (index + 1) % tracks.length;
     paintTrack();
     play();
   });
+  listen(document, 'visibilitychange', sync);
+  listen(motionPreference, 'change', sync);
+
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    });
+    io.observe(shell);
+    onTeardown(() => io.disconnect());
+  }
 
   paintTrack();
   sync();
@@ -1093,38 +1133,31 @@ function initTape() {
 function initNoteScroll() {
   const view = document.querySelector<HTMLElement>('[data-note-view]');
   const list = document.querySelector<HTMLElement>('[data-note-list]');
-  if (!view || !list) return;
+  if (!view || !list || list.children.length < 2) return;
 
-  if (list.children.length < 2) return;
-
-  const SPEED = 0.5;    /* px per 16ms frame — ~31px/s, brisk but readable */
+  const SPEED = 31;     /* px per second */
   const HOLD = 1400;    /* ms parked at each end */
 
   let offset = 0;
-  let dir = 1;          /* 1 = drifting down, -1 = back up */
+  let dir = 1;
   let hold = HOLD;
-  let running = false;
-  let id = 0;
   let hovering = false;
+  let visible = true;
+  let limit = 0;
 
-  /* the note is a real scroll container now, so "how far can it go" is the
-     browser's own answer — no measuring against a transform offset */
-  const span = () => Math.max(0, list.scrollHeight - view.clientHeight);
+  const measure = () => {
+    limit = Math.max(0, list.scrollHeight - view.clientHeight);
+    offset = Math.min(view.scrollTop, limit);
+  };
 
-  const apply = () => {
-    const limit = span();
-    if (limit <= 0) {
-      stop();
-      return;
-    }
-
+  const loop = createFrameLoop((dt) => {
+    if (limit <= 0 || hovering || !visible || prefersReduced()) return false;
     if (hold > 0) {
-      hold -= 16;
-      return;
+      hold -= dt;
+      return true;
     }
 
-    offset += dir * SPEED;
-
+    offset += dir * SPEED * dt / 1000;
     if (offset >= limit) {
       offset = limit;
       dir = -1;
@@ -1134,69 +1167,61 @@ function initNoteScroll() {
       dir = 1;
       hold = HOLD;
     }
-
     view.scrollTop = offset;
-  };
+    return true;
+  });
 
   const kick = () => {
-    if (running || hovering) return;
-    if (span() <= 0) return;
-    running = true;
-    id = window.setInterval(apply, 16);
+    if (hovering || !visible || document.hidden || prefersReduced()) return;
+    measure();
+    if (limit > 0) loop.kick();
   };
+  const stop = () => loop.stop();
+  const syncFromScroll = () => { offset = view.scrollTop; };
 
-  const stop = () => {
-    running = false;
-    clearInterval(id);
-  };
-
-  onTeardown(stop);
-
-  /* the drift picks up from wherever the visitor left the list */
-  const syncFromScroll = () => {
-    offset = view.scrollTop;
-  };
-
-  listen(view, 'pointerenter', () => {
-    hovering = true;
-    stop();
-  });
+  listen(view, 'pointerenter', () => { hovering = true; stop(); });
   listen(view, 'pointerleave', () => {
     hovering = false;
     syncFromScroll();
     kick();
   });
-  listen(view, 'focusin', () => {
-    hovering = true;
-    stop();
-  });
+  listen(view, 'focusin', () => { hovering = true; stop(); });
   listen(view, 'focusout', () => {
     hovering = false;
     syncFromScroll();
     kick();
   });
-  /* a finger drag on a phone is the same gesture as a hover here: yield */
-  listen(view, 'touchstart', () => {
-    hovering = true;
-    stop();
-  }, { passive: true });
+  listen(view, 'touchstart', () => { hovering = true; stop(); }, { passive: true });
   listen(view, 'touchend', () => {
     hovering = false;
     syncFromScroll();
     kick();
   }, { passive: true });
+  listen(document, 'visibilitychange', () => document.hidden ? stop() : kick());
+  listen(motionPreference, 'change', () => prefersReduced() ? stop() : kick());
 
-  listen(document, 'visibilitychange', () => {
-    if (document.hidden) stop();
-    else kick();
-  });
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) kick();
+      else stop();
+    });
+    io.observe(view);
+    onTeardown(() => io.disconnect());
+  }
 
-  /* reduced motion means no drift — but the list stays draggable, so the
-     plans are still reachable; that is the whole point of the fix */
-  if (prefersReduced()) return;
+  if ('ResizeObserver' in window) {
+    const ro = new ResizeObserver(() => { measure(); kick(); });
+    ro.observe(view);
+    ro.observe(list);
+    onTeardown(() => ro.disconnect());
+  } else {
+    listen(window, 'resize', kick, { passive: true });
+  }
 
-  /* let the note land before it starts moving */
-  later(kick, 1800);
+  /* Reduced motion leaves a normal, manually scrollable list. */
+  measure();
+  later(kick, 1200);
 }
 /* ------------------------------------------------------------------ *
  * 9. progress bars — width written from data-value
@@ -1206,13 +1231,24 @@ function initBars() {
   const bars = Array.from(document.querySelectorAll<HTMLElement>('[data-bar]'));
   if (!bars.length) return;
 
+  const animations: Animation[] = [];
   bars.forEach((el) => {
-    const v = clamp(Number(el.dataset.bar || 0) / 100);
-    el.style.transform = 'scaleX(0)';
-    later(() => {
-      el.style.transition = 'transform 900ms cubic-bezier(.22,1,.36,1)';
-      el.style.transform = `scaleX(${v})`;
-    }, 260);
+    const target = `scaleX(${clamp(Number(el.dataset.bar || 0) / 100)})`;
+    el.style.transform = target;
+    if (prefersReduced() || isNav()) return;
+    animations.push(el.animate(
+      [{ transform: 'scaleX(0)' }, { transform: target }],
+      {
+        duration: motionMs('--dur-slow', 520),
+        delay: 120,
+        easing: 'cubic-bezier(.22,1,.36,1)',
+        fill: 'backwards',
+      }
+    ));
+  });
+  onTeardown(() => animations.forEach((animation) => animation.cancel()));
+  listen(motionPreference, 'change', () => {
+    if (prefersReduced()) animations.forEach((animation) => animation.cancel());
   });
 }
 
@@ -1234,7 +1270,6 @@ register('motion:touch', initTouchAim);
 register('motion:gyro', initGyro);
 register('motion:parallax', initParallax);
 register('motion:tilt', initTilt);
-register('motion:chrome', initScrollChrome);
 register('motion:hero', initHeroIn);
 register('motion:reveal', initReveal);
 register('motion:clock', initClock);

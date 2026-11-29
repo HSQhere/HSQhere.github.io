@@ -95,28 +95,58 @@ const show = items.length > 1;
       .filter((el): el is HTMLElement => Boolean(el));
 
     let active: HTMLAnchorElement | null = null;
+    let frame = 0;
+    let offsets: number[] = [];
+    let dirty = true;
 
-    const setActive = () => {
-      const line = window.innerHeight * 0.28;
-      let current: HTMLElement | null = null;
-      for (const el of targets) {
-        if (el.getBoundingClientRect().top <= line) current = el;
+    const measure = () => {
+      frame = 0;
+      if (dirty) {
+        offsets = targets.map((el) => el.getBoundingClientRect().top + window.scrollY);
+        dirty = false;
+      }
+      const line = window.scrollY + window.innerHeight * 0.28;
+      let index = -1;
+      for (let i = 0; i < offsets.length; i++) {
+        if (offsets[i] <= line) index = i;
         else break;
       }
-      const next = current ? map.get(current.id) ?? null : null;
+      const next = index >= 0 ? map.get(targets[index].id) ?? null : null;
       if (next === active) return;
       active?.classList.remove('is-active');
+      active?.removeAttribute('aria-current');
       next?.classList.add('is-active');
+      next?.setAttribute('aria-current', 'location');
       active = next;
     };
 
-    // Scroll listeners plus a setInterval tick — never requestAnimationFrame.
-    window.addEventListener('scroll', setActive, { passive: true });
-    window.addEventListener('resize', setActive, { passive: true });
+    /* Scroll frames only compare cached offsets; layout is re-read after a
+       resize, content resize, outline toggle, or newly loaded page resource. */
+    const schedule = (remeasure = false) => {
+      dirty ||= remeasure;
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    const onScroll = () => schedule();
+    const onLayout = () => schedule(true);
+    const wrap = document.querySelector<HTMLDetailsElement>('[data-tocwrap]');
+    const main = document.querySelector<HTMLElement>('.post__main');
+    const ro = 'ResizeObserver' in window && main ? new ResizeObserver(onLayout) : null;
+    if (main && ro) ro.observe(main);
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onLayout, { passive: true });
+    window.addEventListener('hashchange', onLayout);
+    window.addEventListener('load', onLayout, { once: true });
+    wrap?.addEventListener('toggle', onLayout);
     addCleanup(() => {
-      window.removeEventListener('scroll', setActive);
-      window.removeEventListener('resize', setActive);
+      cancelAnimationFrame(frame);
+      ro?.disconnect();
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onLayout);
+      window.removeEventListener('hashchange', onLayout);
+      window.removeEventListener('load', onLayout);
+      wrap?.removeEventListener('toggle', onLayout);
     });
-    setActive();
+    measure();
   });
 </script>

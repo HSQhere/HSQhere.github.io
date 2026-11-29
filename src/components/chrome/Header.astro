@@ -12,12 +12,12 @@ const isActive = (href: string) =>
   <div class="header__inner u-page">
     <a class="header__brand" href="/">
       <span class="header__avatar">
-        <Image src={avatar} alt="" widths={[96, 192]} sizes="96px" loading="eager" />
+        <Image src={avatar} alt="" widths={[96, 192]} sizes="32px" loading="eager" />
       </span>
       <span class="header__name">{site.name}</span>
     </a>
 
-    <nav class="header__nav" aria-label="主导航">
+    <nav class="header__nav" id="site-navigation" aria-label="主导航" data-menu-nav>
       {site.nav.map((item) => (
         <a
           class:list={['header__link', { 'is-active': isActive(item.href) }]}
@@ -29,7 +29,14 @@ const isActive = (href: string) =>
       ))}
     </nav>
 
-    <button class="header__menu" type="button" aria-label="打开导航" aria-expanded="false" data-menu-toggle>
+    <button
+      class="header__menu"
+      type="button"
+      aria-label="打开导航"
+      aria-expanded="false"
+      aria-controls="site-navigation"
+      data-menu-toggle
+    >
       <span></span><span></span><span></span>
     </button>
   </div>
@@ -121,33 +128,48 @@ const isActive = (href: string) =>
       flex-direction: column;
       align-items: stretch;
       gap: var(--s-1);
+      max-height: calc(100vh - var(--header-h));
+      max-height: calc(100dvh - var(--header-h));
+      overflow-y: auto;
+      overscroll-behavior: contain;
       padding: var(--s-4) var(--s-5) var(--s-5);
       background: rgba(255, 253, 249, .97);
       backdrop-filter: var(--glass-blur);
       border-bottom: 1px solid var(--line);
       box-shadow: var(--shadow-soft);
-      transform: translateY(-8px);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
     }
 
-    .header__nav.is-open {
+    /* These styles only exist after the controller is ready. Without JS the
+       navigation remains visible in the document flow instead of becoming an
+       unreachable, transparent fixed panel. */
+    .header[data-menu-ready] .header__nav {
+      transform: translateY(-8px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity var(--dur-base) var(--ease-out),
+                  transform var(--dur-base) var(--ease-out),
+                  visibility 0s linear var(--dur-base);
+    }
+
+    .header[data-menu-ready] .header__nav.is-open {
       opacity: 1;
+      visibility: visible;
       transform: translateY(0);
       pointer-events: auto;
+      transition-delay: 0s;
     }
 
     .header__link { padding: var(--s-3) var(--s-4); font-size: var(--fs-base); }
 
-    .header__menu {
+    .header[data-menu-ready] .header__menu {
       display: inline-flex;
       flex-direction: column;
       justify-content: center;
       gap: 5px;
-      width: 40px;
-      height: 40px;
-      padding: 0 9px;
+      width: 44px;
+      height: 44px;
+      padding: 0 11px;
       border-radius: var(--r-sm);
       border: 1px solid var(--line);
       background: var(--glass);
@@ -162,6 +184,27 @@ const isActive = (href: string) =>
     .header__menu[aria-expanded="true"] span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
     .header__menu[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
     .header__menu[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+    .header:not([data-menu-ready]) { height: auto; }
+    .header:not([data-menu-ready]) .header__inner {
+      flex-wrap: wrap;
+      height: auto;
+      min-height: var(--header-h);
+      padding-block: var(--s-3);
+    }
+    .header:not([data-menu-ready]) .header__nav {
+      position: static;
+      flex: 1 0 100%;
+      flex-direction: row;
+      flex-wrap: wrap;
+      max-height: none;
+      overflow: visible;
+      padding: 0;
+      background: transparent;
+      backdrop-filter: none;
+      border-bottom: 0;
+      box-shadow: none;
+    }
   }
 </style>
 
@@ -172,26 +215,86 @@ const isActive = (href: string) =>
      menu is re-bound from page.ts after each navigation */
   register('chrome:menu', () => {
     const toggle = document.querySelector<HTMLButtonElement>('[data-menu-toggle]');
-    const nav = document.querySelector<HTMLElement>('.header__nav');
-    if (!toggle || !nav) return;
+    const nav = document.querySelector<HTMLElement>('[data-menu-nav]');
+    const header = toggle?.closest<HTMLElement>('[data-header]');
+    if (!toggle || !nav || !header) return;
 
-    const onClick = () => {
-      const open = toggle.getAttribute('aria-expanded') === 'true';
-      toggle.setAttribute('aria-expanded', String(!open));
-      nav.classList.toggle('is-open', !open);
+    const narrow = window.matchMedia('(max-width: 860px)');
+    let open = false;
+
+    const setOpen = (next: boolean, returnFocus = false) => {
+      open = narrow.matches && next;
+      const hidden = narrow.matches && !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? '关闭导航' : '打开导航');
+      nav.classList.toggle('is-open', open);
+      nav.toggleAttribute('inert', hidden);
+      if (hidden) nav.setAttribute('aria-hidden', 'true');
+      else nav.removeAttribute('aria-hidden');
+      if (returnFocus) toggle.focus({ preventScroll: true });
     };
-    const onNavClick = (e: Event) => {
-      if ((e.target as HTMLElement).closest('a')) {
-        toggle.setAttribute('aria-expanded', 'false');
-        nav.classList.remove('is-open');
+
+    const onToggle = () => {
+      if (open) {
+        setOpen(false);
+        return;
+      }
+      setOpen(true);
+      nav.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true });
+    };
+
+    const onNavClick = (event: Event) => {
+      if ((event.target as HTMLElement).closest('a')) setOpen(false);
+    };
+
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !open) return;
+      event.preventDefault();
+      setOpen(false, true);
+    };
+
+    const onOutside = (event: PointerEvent) => {
+      if (open && event.target instanceof Node && !header.contains(event.target)) {
+        setOpen(false);
       }
     };
 
-    toggle.addEventListener('click', onClick);
+    /* Tabbing out of the overlay does the same as clicking outside it, so a
+       keyboard visitor is never left commanding a menu they cannot see. */
+    const onFocusOut = (event: FocusEvent) => {
+      if (open && event.target instanceof Node && !header.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+
+    const onBreakpoint = () => {
+      const focusToggle = narrow.matches && nav.contains(document.activeElement);
+      const focusNav = !narrow.matches && document.activeElement === toggle;
+      setOpen(false, focusToggle);
+      if (focusNav) nav.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true });
+    };
+
+    const onRoute = () => setOpen(false);
+
+    header.setAttribute('data-menu-ready', '');
+    setOpen(false);
+
+    toggle.addEventListener('click', onToggle);
     nav.addEventListener('click', onNavClick);
+    document.addEventListener('keydown', onKeydown);
+    document.addEventListener('pointerdown', onOutside, { passive: true });
+    document.addEventListener('focusin', onFocusOut);
+    document.addEventListener('astro:before-swap', onRoute);
+    narrow.addEventListener('change', onBreakpoint);
+
     addCleanup(() => {
-      toggle.removeEventListener('click', onClick);
+      toggle.removeEventListener('click', onToggle);
       nav.removeEventListener('click', onNavClick);
+      document.removeEventListener('keydown', onKeydown);
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('focusin', onFocusOut);
+      document.removeEventListener('astro:before-swap', onRoute);
+      narrow.removeEventListener('change', onBreakpoint);
     });
   });
 </script>

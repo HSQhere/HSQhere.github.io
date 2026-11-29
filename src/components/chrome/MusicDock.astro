@@ -68,9 +68,9 @@ const first = site.playlist[0];
 <style>
   .dock {
     position: fixed;
-    right: clamp(10px, 1.6vw, 26px);
+    right: calc(clamp(10px, 1.6vw, 26px) + env(safe-area-inset-right, 0px));
     bottom: calc(clamp(10px, 1.6vw, 26px) + env(safe-area-inset-bottom, 0px));
-    z-index: calc(var(--z-sticky) + 1);
+    z-index: calc(var(--z-sticky) - 1);
     display: grid;
     justify-items: end;
     gap: 10px;
@@ -84,25 +84,41 @@ const first = site.playlist[0];
      on a phone without losing the one control people actually reach for. */
 
   .dock__fold {
+    position: relative;
     justify-self: end;
-    width: 34px;
-    height: 16px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     display: grid;
     place-items: center;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: transparent;
+    cursor: pointer;
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .dock__fold::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 34px;
+    height: 16px;
     border: 1px solid var(--line);
     border-radius: var(--r-pill);
     background: var(--paper);
-    box-shadow: var(--sh-1);
-    cursor: pointer;
-    transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+    box-shadow: var(--shadow-1);
+    transition: background var(--dur-fast) var(--ease-out);
   }
 
-  .dock__fold:hover { background: var(--mint); }
+  .dock__fold:hover::before { background: var(--mint); }
   .dock__fold:active { transform: scale(0.94); }
 
   /* the chevron: points down to mean "tuck away", flips up when folded */
   .dock__chev {
+    position: relative;
+    z-index: 1;
     width: 7px;
     height: 7px;
     margin-top: -3px;
@@ -132,9 +148,13 @@ const first = site.playlist[0];
   }
 
   .dock[data-folded='1'] .dock__fold {
+    width: 44px;
+    height: 44px;
+  }
+
+  .dock[data-folded='1'] .dock__fold::before {
     width: 36px;
     height: 36px;
-    border-radius: var(--r-pill);
   }
 
   /* ---- the disc ---------------------------------------------------- */
@@ -224,8 +244,8 @@ const first = site.playlist[0];
   /* ---- the three small controls ------------------------------------ */
 
   .dock__mini {
-    width: 30px;
-    height: 30px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     display: grid;
     place-items: center;
@@ -233,7 +253,7 @@ const first = site.playlist[0];
     border: 1px solid var(--line);
     border-radius: var(--r-pill);
     background: var(--paper);
-    box-shadow: var(--sh-1);
+    box-shadow: var(--shadow-1);
     cursor: pointer;
     transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
   }
@@ -296,12 +316,16 @@ const first = site.playlist[0];
   /* ---- the playlist panel ------------------------------------------ */
 
   .dock__panel {
-    width: min(268px, calc(100vw - 24px));
+    width: min(268px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: calc(100vh - 120px);
+    max-height: calc(100dvh - 120px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--s-3);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
     background: var(--paper);
-    box-shadow: var(--sh-3);
+    box-shadow: var(--shadow-float);
     transform-origin: 100% 100%;
   }
 
@@ -322,8 +346,9 @@ const first = site.playlist[0];
 
   .dock__close {
     position: relative;
-    width: 18px;
-    height: 18px;
+    width: 44px;
+    height: 44px;
+    margin: -13px -13px -13px 0;
     padding: 0;
     border: 0;
     background: none;
@@ -416,7 +441,7 @@ const first = site.playlist[0];
        handset — hiding the list entry made the dock feel broken. */
     .dock { gap: 8px; }
     .dock__row { gap: 5px; }
-    .dock__mini { width: 32px; height: 32px; }
+    .dock__mini { width: 44px; height: 44px; }
     .dock__panel { transform-origin: 100% 100%; }
   }
 </style>

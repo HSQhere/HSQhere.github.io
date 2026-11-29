@@ -12,19 +12,21 @@
  *      navigation and would unbind the dock that is supposed to outlive the
  *      page. Everything here lives as long as the document does.
  *
- * House rules from motion.ts apply: no requestAnimationFrame, every loop
- * clears itself when the music stops, and reduced motion is respected.
+ * House rules from motion.ts apply: visual work shares frame.ts, stops while
+ * hidden or folded, and reduced-motion changes take effect immediately.
  */
 
 import { joinAudioBus } from './audio-bus';
+import { addFrameTask } from './frame';
 
 type Track = { title: string; artist: string; src: string; cover: string };
 
 const REDUCE = '(prefers-reduced-motion: reduce)';
-const reduced = () => window.matchMedia(REDUCE).matches;
+const motionPreference = window.matchMedia(REDUCE);
+const reduced = () => motionPreference.matches;
 
-/** degrees per 16ms frame — a 33⅓ rpm record turns ~200°/s, this is calmer */
-const SPIN_PER_FRAME = 0.42;
+/** A calm 33⅓ rpm-inspired rotation, independent of display refresh rate. */
+const SPIN_PER_SECOND = 25.2;
 
 function initDock() {
   const root = document.querySelector<HTMLElement>('[data-dock]');
@@ -59,7 +61,7 @@ function initDock() {
 
   let index = Math.max(0, Number(root.dataset.dockIndex || 0));
   let angle = Number(root.dataset.dockAngle || 0);
-  let spinTimer = 0;
+  let stopFrame: (() => void) | null = null;
   let spinning = false;
 
   /* ---- the record itself ------------------------------------------- */
@@ -69,20 +71,24 @@ function initDock() {
     root.dataset.dockAngle = angle.toFixed(1);
   };
 
-  const spin = () => {
-    if (spinning || reduced()) return;
-    spinning = true;
-    spinTimer = window.setInterval(() => {
-      angle = (angle + SPIN_PER_FRAME) % 360;
-      paintAngle();
-      /* the loop owns its own exit: pause, stop, or an unloaded element */
-      if (audio.paused || audio.ended) stopSpin();
-    }, 16);
-  };
-
   const stopSpin = () => {
     spinning = false;
-    clearInterval(spinTimer);
+    stopFrame?.();
+    stopFrame = null;
+  };
+
+  const spin = () => {
+    if (spinning || reduced() || document.hidden || root.dataset.folded === '1') return;
+    spinning = true;
+    stopFrame = addFrameTask((dt) => {
+      if (audio.paused || audio.ended || reduced() || document.hidden || root.dataset.folded === '1') {
+        stopSpin();
+        return false;
+      }
+      angle = (angle + SPIN_PER_SECOND * dt / 1000) % 360;
+      paintAngle();
+      return true;
+    });
   };
 
   /* ---- which track ------------------------------------------------- */
@@ -90,7 +96,7 @@ function initDock() {
   const paintTrack = () => {
     const t = tracks[index];
     if (!t) return;
-    if (art && art.getAttribute('src') !== t.src) art.src = t.cover;
+    if (art && art.getAttribute('src') !== t.cover) art.src = t.cover;
     audio.src = t.src;
     root.dataset.dockIndex = String(index);
     trackBtns.forEach((b, i) => {
@@ -161,7 +167,12 @@ function initDock() {
     root.dataset.folded = folded ? '1' : '0';
     foldBtn?.setAttribute('aria-expanded', String(!folded));
     foldBtn?.setAttribute('aria-label', folded ? '展开播放器' : '收起播放器');
-    if (folded) setPanel(false);
+    if (folded) {
+      setPanel(false);
+      stopSpin();
+    } else if (!audio.paused && !audio.ended) {
+      spin();
+    }
     if (!remember) return;
     try {
       sessionStorage.setItem(FOLD_KEY, folded ? '1' : '0');
@@ -215,6 +226,12 @@ function initDock() {
     index = (index + 1) % tracks.length;
     paintTrack();
     play();
+  });
+
+  motionPreference.addEventListener('change', paintState);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopSpin();
+    else paintState();
   });
 
   /* a persisted element keeps its own playback across the swap, but the

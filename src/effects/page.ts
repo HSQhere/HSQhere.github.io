@@ -74,9 +74,10 @@ const runAll = () => {
  *  of times — the last registration under an id wins */
 export function register(id: string, init: Init) {
   inits.set(id, init);
-  /* a script that only appears on THIS page arrives after the page's
-     page-load has already fired, so it has to run itself */
-  if (booted && ranIn.get(id) !== gen) run(id, init);
+  /* During a swap, page-load owns the next full run. New page modules are
+     executed before that event, so running them here as well would double
+     requests and bindings. Modules that genuinely arrive later still self-run. */
+  if (booted && !swapping && ranIn.get(id) !== gen) run(id, init);
 }
 
 /** wire the lifecycle — safe to call from any module, runs once */

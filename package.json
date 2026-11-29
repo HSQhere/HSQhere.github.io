@@ -9,7 +9,9 @@
     "build": "node scripts/check-dates.mjs && astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "check:dates": "node scripts/check-dates.mjs"
+    "check:dates": "node scripts/check-dates.mjs",
+    "test:ui": "node scripts/experience.mjs",
+    "test:math": "node scripts/mathcheck.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.4",

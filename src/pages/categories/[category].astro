@@ -38,7 +38,7 @@ const { category, posts } = Astro.props;
 </Base>
 
 <style>
-  .catpage { padding-block: var(--s-8); }
+  .catpage { padding-block: var(--s-8) 0; }
 
   .catpage__label {
     font-family: var(--font-mono);
@@ -53,7 +53,7 @@ const { category, posts } = Astro.props;
 
   .catpage__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
     gap: var(--s-5);
     margin-top: var(--s-6);
   }

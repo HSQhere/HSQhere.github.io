@@ -5,6 +5,9 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import remarkObsidianTasks from './src/plugins/remark-obsidian-tasks.mjs';
 import remarkHeadingMath from './src/plugins/remark-heading-math.mjs';
+import remarkParensMath from './src/plugins/remark-parens-math.mjs';
+import remarkStandaloneMath from './src/plugins/remark-standalone-math.mjs';
+import rehypeResponsiveMarkdownImages from './src/plugins/rehype-responsive-markdown-images.mjs';
 
 export default defineConfig({
   site: 'https://hsqhere.github.io',
@@ -24,8 +27,11 @@ export default defineConfig({
     processor: unified({
       // remarkHeadingMath must run after remarkMath (inlineMath nodes have to
       // exist) and before rehypeKatex, so the TeX never reaches the heading.
-      remarkPlugins: [remarkMath, remarkHeadingMath, remarkObsidianTasks],
-      rehypePlugins: [[rehypeKatex, { strict: false, throwOnError: false }]],
+      remarkPlugins: [remarkMath, remarkParensMath, remarkStandaloneMath, remarkHeadingMath, remarkObsidianTasks],
+      rehypePlugins: [
+        [rehypeKatex, { strict: false, throwOnError: false }],
+        rehypeResponsiveMarkdownImages,
+      ],
     }),
     shikiConfig: {
       theme: 'github-light',

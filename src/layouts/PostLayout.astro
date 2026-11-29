@@ -5,6 +5,8 @@ import Toc, { type Heading } from '../components/post/Toc.astro';
 import { site } from '../lib/site';
 import { postPath, formatDateCN, readingTime, type Post } from '../lib/posts';
 import { isoShanghai } from '../lib/datetime';
+import '../styles/prose.css';
+import 'katex/dist/katex.min.css';
 
 interface Props {
   post: Post;
@@ -61,7 +63,7 @@ const hasToc = tocItems.length > 1;
 
     {cover && (
       <div class="post__cover u-page">
-        <Image src={cover} alt={coverAlt ?? title} widths={[640, 960, 1280]} sizes="(max-width: 900px) 92vw, 860px" loading="eager" />
+        <Image src={cover} alt={coverAlt ?? title} widths={[640, 960, 1280]} sizes="(max-width: 620px) calc(100vw - 32px), (max-width: 1180px) calc(100vw - 48px), 1132px" loading="eager" />
       </div>
     )}
 
@@ -75,12 +77,6 @@ const hasToc = tocItems.length > 1;
             </summary>
             <Toc headings={headings} />
           </details>
-          <script is:inline data-astro-rerun>
-            (function () {
-              var box = document.querySelector('[data-tocwrap]');
-              if (box && window.matchMedia('(max-width: 1000px)').matches) box.removeAttribute('open');
-            })();
-          </script>
         </aside>
       )}
 
@@ -107,6 +103,43 @@ const hasToc = tocItems.length > 1;
     </div>
   </article>
 </Base>
+
+<script>
+  import { register, addCleanup } from '../effects/page';
+
+  /* The outline stays a sticky, always-open sidebar on desktop. On the narrow
+     layout it is a collapsible <details>: it starts collapsed, but the visitor's
+     own choice survives a device rotation and is not re-applied by every page
+     the way the old rerun-on-load snippet was. */
+  register('post:tocfold', () => {
+    const box = document.querySelector<HTMLDetailsElement>('[data-tocwrap]');
+    if (!box) return;
+
+    const narrow = window.matchMedia('(max-width: 1000px)');
+    let wasNarrow = narrow.matches;
+    let mobileOpen = false;
+
+    if (wasNarrow) box.open = false;
+
+    const onToggle = () => {
+      if (narrow.matches) mobileOpen = box.open;
+    };
+
+    const onBreakpoint = () => {
+      if (narrow.matches === wasNarrow) return;
+      if (wasNarrow) mobileOpen = box.open;
+      wasNarrow = narrow.matches;
+      box.open = wasNarrow ? mobileOpen : true;
+    };
+
+    box.addEventListener('toggle', onToggle);
+    narrow.addEventListener('change', onBreakpoint);
+    addCleanup(() => {
+      box.removeEventListener('toggle', onToggle);
+      narrow.removeEventListener('change', onBreakpoint);
+    });
+  });
+</script>
 
 <style>
   .post__head { padding-block: var(--s-8) var(--s-6); }
@@ -202,7 +235,7 @@ const hasToc = tocItems.length > 1;
 
   .post__nav {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s-4);
     margin-top: var(--s-8);
     padding-top: var(--s-6);
@@ -232,6 +265,7 @@ const hasToc = tocItems.length > 1;
     font-size: var(--fs-sm);
     color: var(--ink);
     line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 
   /* The outline is a sticky sidebar on desktop and a collapsible strip on

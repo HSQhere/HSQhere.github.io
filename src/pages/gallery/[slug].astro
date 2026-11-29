@@ -17,7 +17,7 @@ const others = albums.filter((a) => a.slug !== album.slug);
 ---
 
 <Base title={album.title} description={album.tagline} image={album.cover.src}>
-  <article class="alb">
+  <article class="alb" data-album>
     <header class="alb__head">
       <p class="alb__crumb">
         <a href="/">首页</a><span aria-hidden="true">/</span><a href="/gallery/">图库</a><span aria-hidden="true">/</span>{album.title}
@@ -37,7 +37,7 @@ const others = albums.filter((a) => a.slug !== album.slug);
           {group.photos.map((photo, i) => (
             <figure class="ph" data-reveal={Math.min(i, 6)}>
               <button class="ph__btn" type="button" data-photo data-src={photo.src.src} data-w={photo.src.width} data-h={photo.src.height} data-cap={photo.caption} aria-label={`放大查看 ${photo.caption}`}>
-                <Image src={photo.src} alt={photo.caption} widths={[320, 640, 1080]} sizes="(max-width: 640px) 46vw, (max-width: 1100px) 30vw, 340px" loading={gi === 0 && i < 3 ? 'eager' : 'lazy'} />
+                <Image src={photo.src} alt={photo.caption} widths={[320, 640, 1080]} sizes="(max-width: 523px) calc(100vw - 32px), (max-width: 775px) calc((100vw - 44px) / 2), (max-width: 1027px) calc((100vw - 56px) / 3), (max-width: 1211px) calc((100vw - 68px) / 4), 286px" loading={gi === 0 && i < 3 ? 'eager' : 'lazy'} decoding="async" />
               </button>
               <figcaption class="ph__cap">{photo.caption}</figcaption>
             </figure>
@@ -57,49 +57,83 @@ const others = albums.filter((a) => a.slug !== album.slug);
     </nav>
   </article>
 
-  <dialog class="lb" data-lb aria-label="图片预览">
-    <button class="lb__x" type="button" data-lb-close aria-label="关闭">✕</button>
-    <img class="lb__img" data-lb-img alt="" />
-    <p class="lb__cap" data-lb-cap></p>
+  <dialog class="lb" data-lb aria-label="图片预览" aria-describedby="gallery-lightbox-caption">
+    <button class="lb__x" type="button" data-lb-close aria-label="关闭图片预览">✕</button>
+    <img class="lb__img" data-lb-img alt="" decoding="async" />
+    <p class="lb__cap" id="gallery-lightbox-caption" data-lb-cap></p>
   </dialog>
 </Base>
 
 <script>
-  import '../../effects/motion';
+  import { register, addCleanup } from '../../effects/page';
 
-  const dlg = document.querySelector<HTMLDialogElement>('[data-lb]');
-  const img = document.querySelector<HTMLImageElement>('[data-lb-img]');
-  const cap = document.querySelector<HTMLElement>('[data-lb-cap]');
+  register('page:gallery-lightbox', () => {
+    const root = document.querySelector<HTMLElement>('[data-album]');
+    const dlg = document.querySelector<HTMLDialogElement>('[data-lb]');
+    const img = document.querySelector<HTMLImageElement>('[data-lb-img]');
+    const cap = document.querySelector<HTMLElement>('[data-lb-cap]');
+    const closeBtn = document.querySelector<HTMLButtonElement>('[data-lb-close]');
+    if (!root || !dlg || !img || !cap || !closeBtn) return;
 
-  if (dlg && img && cap) {
-    document.querySelectorAll<HTMLButtonElement>('[data-photo]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        img.src = btn.dataset.src || '';
-        img.width = Number(btn.dataset.w || 0);
-        img.height = Number(btn.dataset.h || 0);
-        img.alt = btn.dataset.cap || '';
-        cap.textContent = btn.dataset.cap || '';
+    let opener: HTMLButtonElement | null = null;
+
+    const onPhotoClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const btn = event.target.closest<HTMLButtonElement>('[data-photo]');
+      if (!btn || !root.contains(btn)) return;
+
+      opener = btn;
+      img.src = btn.dataset.src || '';
+      img.width = Number(btn.dataset.w || 0);
+      img.height = Number(btn.dataset.h || 0);
+      img.alt = btn.dataset.cap || '';
+      cap.textContent = btn.dataset.cap || '';
+      if (!dlg.open) {
         dlg.showModal();
-      });
-    });
+        document.body.classList.add('is-lightbox-open');
+      }
+    };
 
-    dlg.addEventListener('click', (event) => {
+    const onDialogClick = (event: MouseEvent) => {
       if (event.target === dlg) dlg.close();
+    };
+    const onCloseClick = () => dlg.close();
+    const onClosed = () => {
+      document.body.classList.remove('is-lightbox-open');
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      opener = null;
+    };
+
+    root.addEventListener('click', onPhotoClick);
+    dlg.addEventListener('click', onDialogClick);
+    dlg.addEventListener('close', onClosed);
+    closeBtn.addEventListener('click', onCloseClick);
+
+    addCleanup(() => {
+      root.removeEventListener('click', onPhotoClick);
+      dlg.removeEventListener('click', onDialogClick);
+      dlg.removeEventListener('close', onClosed);
+      closeBtn.removeEventListener('click', onCloseClick);
+      document.body.classList.remove('is-lightbox-open');
+      if (dlg.open) dlg.close();
+      opener = null;
     });
-    document.querySelector('[data-lb-close]')?.addEventListener('click', () => dlg.close());
-  }
+  });
 </script>
 
 <style>
+  :global(body.is-lightbox-open) { overflow: hidden; }
+
   .alb {
     width: min(var(--w-page), 100% - var(--s-6));
     margin-inline: auto;
-    padding-block: var(--s-8) var(--s-9);
+    padding-block: var(--s-8) 0;
   }
 
   .alb__crumb {
     margin: 0 0 var(--s-3);
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     font-size: var(--fs-xs);
     color: var(--ink-faint);
@@ -121,6 +155,7 @@ const others = albums.filter((a) => a.slug !== album.slug);
   }
   .grp__dot {
     width: 8px; height: 8px;
+    flex: none;
     border-radius: var(--r-pill);
     background: var(--mint);
     box-shadow: 0 0 0 4px var(--mint-soft);
@@ -140,13 +175,21 @@ const others = albums.filter((a) => a.slug !== album.slug);
   }
 
   .ph {
+    min-width: 0;
     margin: 0 0 var(--s-3);
     break-inside: avoid;
     -webkit-column-break-inside: avoid;
   }
+  .ph[data-reveal] {
+    opacity: 0;
+    transform: translateY(18px);
+    transition: opacity var(--dur-reveal) var(--ease-out), transform var(--dur-reveal) var(--ease-out);
+  }
+  .ph[data-reveal].is-in { opacity: 1; transform: none; }
   .ph__btn {
     display: block;
     width: 100%;
+    min-height: 44px;
     padding: 0;
     border: 0;
     border-radius: var(--r-md);
@@ -154,19 +197,24 @@ const others = albums.filter((a) => a.slug !== album.slug);
     background: var(--paper-3);
     cursor: zoom-in;
     box-shadow: var(--shadow-card);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
   .ph__btn :global(img) {
     display: block;
     width: 100%;
     height: auto;
-    transition: transform .7s var(--ease-out);
+    transition: transform var(--dur-reveal) var(--ease-out);
   }
-  .ph__btn:hover :global(img) { transform: scale(1.05); }
+  @media (hover: hover) {
+    .ph__btn:hover :global(img) { transform: scale(1.05); }
+  }
   .ph__cap {
     margin: 6px 2px 0;
     font-family: var(--font-serif);
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--ink-faint);
+    overflow-wrap: anywhere;
   }
 
   .alb__nav {
@@ -179,30 +227,44 @@ const others = albums.filter((a) => a.slug !== album.slug);
     padding-top: var(--s-6);
     border-top: 1px solid var(--line);
   }
-  .alb__next { display: grid; gap: 2px; }
-  .alb__nextlab { font-size: 11px; color: var(--ink-faint); }
-  .alb__nextname { font-family: var(--font-ui); font-weight: 600; color: var(--mint-deep); }
+  .alb__next { display: grid; min-width: 0; gap: 2px; }
+  .alb__nextlab { font-size: var(--fs-xs); color: var(--ink-faint); }
+  .alb__nextname { font-family: var(--font-ui); font-weight: 600; color: var(--mint-deep); overflow-wrap: anywhere; }
   .alb__back { font-size: var(--fs-xs); color: var(--ink-soft); }
 
-  /* lightbox */
+  /* Native modal dialog: focus trapping, Escape and backdrop behaviour stay
+     with the browser; the controller only owns page-lifetime bindings. */
   .lb {
+    width: fit-content;
+    max-width: min(1200px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     padding: 0;
     border: 0;
     border-radius: var(--r-lg);
+    overflow: hidden;
+    overscroll-behavior: contain;
     background: var(--paper);
     box-shadow: var(--shadow-float);
-    max-width: min(92vw, 1200px);
-    max-height: 90vh;
   }
+  .lb[open] { display: flex; flex-direction: column; }
   .lb::backdrop { background: rgba(52, 56, 63, .55); backdrop-filter: blur(4px); }
   .lb__img {
     display: block;
-    max-width: min(92vw, 1200px);
-    max-height: 80vh;
+    min-height: 0;
+    max-width: 100%;
+    max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     width: auto;
     height: auto;
+    object-fit: contain;
+    background: var(--paper-2);
   }
   .lb__cap {
+    flex: none;
+    max-height: 30dvh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
     margin: 0;
     padding: 10px 16px 14px;
     font-family: var(--font-serif);
@@ -212,14 +274,26 @@ const others = albums.filter((a) => a.slug !== album.slug);
   }
   .lb__x {
     position: absolute;
+    z-index: var(--z-base);
     top: 10px;
     right: 10px;
-    width: 34px;
-    height: 34px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
     border-radius: var(--r-pill);
     border: 1px solid var(--line);
     background: var(--paper);
     color: var(--ink-soft);
     cursor: pointer;
+    line-height: 1;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ph[data-reveal] { opacity: 1; transform: none; }
+    .ph__btn :global(img) { transform: none; }
   }
 </style>

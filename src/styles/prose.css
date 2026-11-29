@@ -56,6 +56,10 @@
 
 /* ---- text -------------------------------------------------------- */
 .prose p { margin-block: 0; }
+/* The type-specific reset above is more specific than `.prose > * + *`.
+   Restore the direct-child gap explicitly so consecutive paragraphs (and a
+   paragraph following a list or blockquote) do not collapse together. */
+.prose > * + p { margin-top: 1.05em; }
 .prose strong { color: var(--ink); font-weight: 700; }
 .prose em { font-style: italic; }
 .prose del { color: var(--ink-faint); }
@@ -257,12 +261,31 @@
 
 /* ---- KaTeX ------------------------------------------------------- */
 .prose .katex { font-size: 1.06em; }
-.prose .katex-display {
-  margin-block: 1.5em;
-  padding: .35em .2em;
+/* An over-wide INLINE formula (mid-sentence) scrolls inside its own line box
+   instead of forcing the whole page to scroll sideways. Display math keeps its
+   own block scroller below and is excluded here. */
+.prose :where(.katex):not(.katex-display .katex) {
+  display: inline-block;
+  max-width: 100%;
   overflow-x: auto;
-  overflow-y: hidden;
+  vertical-align: bottom;
+  -webkit-overflow-scrolling: touch;
 }
+.prose :is(h1, h2, h3, h4, h5, h6) .katex {
+  font-size: 1em;
+  white-space: nowrap;
+}
+.prose .katex-display {
+  max-width: 100%;
+  margin-block: 1.8em;
+  padding: .65em .35em;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.prose .katex-display > .katex { white-space: nowrap; }
 .prose .katex-error { color: #c0392b; }
 /* ---- footnotes --------------------------------------------------- */
 .prose .footnotes {
@@ -277,15 +300,12 @@
 @media (max-width: 620px) {
   .prose { font-size: var(--fs-base); line-height: 1.85; }
   .prose pre { padding: var(--s-4); border-radius: var(--r-sm); }
-  .prose h2 { font-size: var(--fs-lg); }
-  .prose h3 { font-size: var(--fs-md); }
-  /* shrink display math on phones so 3x3 matrices / arrow charts fit */
+  .prose h2 { font-size: var(--fs-xl); }
+  .prose h3 { font-size: var(--fs-lg); }
+  .prose h4 { font-size: var(--fs-md); }
+  .prose h5, .prose h6 { font-size: var(--fs-base); }
   .prose .katex-display {
-    font-size: .82em;
-    margin-block: 1.2em;
-    padding-inline: 0;
-    /* fade the right edge so a wide matrix / arrow chart reads as swipeable */
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    margin-block: 1.55em;
+    padding: .55em .2em;
   }
 }
