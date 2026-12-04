@@ -1,8 +1,7 @@
 ---
 /**
- * IntroOverlay.astro — the 晚安 ✦ 欢迎回来 curtain.
- * Shown once per session (sessionStorage), skipped entirely when the visitor
- * asks for reduced motion. The animation itself lives in effects/motion.ts.
+ * IntroOverlay.astro — a quiet, readable welcome curtain.
+ * Shown once per session; motion.ts owns the timeline and teardown.
  */
 import { Image } from 'astro:assets';
 import realAvatar from '../../assets/real-avatar.webp';
@@ -12,23 +11,37 @@ const greeting = [...site.intro.greeting];
 const welcome = [...site.intro.welcome];
 ---
 
-<div class="intro" data-intro aria-hidden="false">
+<div class="intro" data-intro role="dialog" aria-modal="true" aria-label={`${site.intro.greeting}，${site.intro.welcome}`} aria-hidden="false">
   <span class="intro__veil left" data-veil="left"></span>
   <span class="intro__veil right" data-veil="right"></span>
   <span class="intro__glow" aria-hidden="true"></span>
 
   <div class="intro__inner">
     <span class="intro__head" data-intro-head>
-      <Image src={realAvatar} alt="" width={44} height={44} loading="eager" />
+      <Image src={realAvatar} alt="" width={56} height={56} loading="eager" />
     </span>
 
-    <p class="intro__title">
-      {greeting.map((ch) => <span class="intro__letter" data-intro-letter>{ch}</span>)}
-      <span class="intro__gap" aria-hidden="true">✦</span>
-      {welcome.map((ch) => <span class="intro__letter" data-intro-letter>{ch}</span>)}
-    </p>
+    <p class="intro__eyebrow" data-intro-fade>HSQ · 小站</p>
 
-    <span class="intro__tail">HSQ · 小站</span>
+    <div class="intro__title" aria-hidden="true">
+      <span class="intro__line intro__line--greeting">
+        {greeting.map((ch) => <span class="intro__letter" data-intro-letter>{ch}</span>)}
+      </span>
+      <span class="intro__divider" data-intro-fade>
+        <i></i>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+          <path d="M12 2.8c.7 5.8 3.4 8.5 9.2 9.2-5.8.7-8.5 3.4-9.2 9.2-.7-5.8-3.4-8.5-9.2-9.2 5.8-.7 8.5-3.4 9.2-9.2Z" fill="currentColor" />
+        </svg>
+        <i></i>
+      </span>
+      <span class="intro__line intro__line--welcome">
+        {welcome.map((ch) => <span class="intro__letter" data-intro-letter>{ch}</span>)}
+      </span>
+    </div>
+
+    <div class="intro__progress" aria-hidden="true" data-intro-fade>
+      <i data-intro-progress></i>
+    </div>
 
     <button class="intro__skip" type="button" data-intro-skip>跳过</button>
   </div>
@@ -42,6 +55,7 @@ const welcome = [...site.intro.welcome];
     display: grid;
     place-items: center;
     overflow: hidden;
+    isolation: isolate;
   }
   .intro.is-off { display: none; }
 
@@ -58,77 +72,121 @@ const welcome = [...site.intro.welcome];
   .intro__glow {
     position: absolute;
     inset: 0;
-    background: radial-gradient(circle at 50% 52%, rgba(127, 199, 169, .18), transparent 58%);
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 50% 42%, rgba(127, 199, 169, .15), transparent 42%),
+      radial-gradient(circle at 58% 64%, rgba(255, 187, 160, .08), transparent 34%);
   }
 
   .intro__inner {
     position: relative;
     display: grid;
     justify-items: center;
-    gap: var(--s-3);
+    width: min(100%, 560px);
+    padding: var(--s-6) var(--s-5);
+    text-align: center;
   }
 
   .intro__head {
     display: block;
-    width: 44px;
-    height: 44px;
+    width: 56px;
+    height: 56px;
+    margin-bottom: var(--s-4);
     border-radius: var(--r-pill);
     overflow: hidden;
-    box-shadow: 0 0 0 3px var(--mint-soft);
     opacity: 0;
+    box-shadow: 0 0 0 4px var(--paper), 0 0 0 5px var(--mint-soft), var(--shadow-soft);
   }
   .intro__head :global(img) { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-  .intro__title {
-    display: flex;
-    align-items: baseline;
-    gap: 2px;
+  .intro__eyebrow {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: clamp(1.6rem, 5vw, 2.6rem);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: .24em;
+    color: var(--ink-faint);
+    opacity: 0;
+  }
+
+  .intro__title {
+    display: grid;
+    justify-items: center;
+    gap: var(--s-3);
+    margin-top: var(--s-5);
+  }
+  .intro__line {
+    display: flex;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .intro__line--greeting {
+    font-size: clamp(1.25rem, 4vw, 1.65rem);
+    font-weight: 500;
+    letter-spacing: .18em;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+  .intro__line--welcome {
+    font-size: clamp(2.35rem, 8vw, 3.65rem);
     font-weight: 700;
-    letter-spacing: .04em;
+    letter-spacing: .045em;
+    line-height: 1.35;
+    color: var(--ink);
   }
   .intro__letter {
     display: inline-block;
     opacity: 0;
     will-change: transform, opacity;
   }
-  .intro__gap {
-    margin-inline: var(--s-3);
+  .intro__divider {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    width: min(220px, 58vw);
     color: var(--peach);
-    font-size: .8em;
+    opacity: 0;
   }
+  .intro__divider i { flex: 1; height: 1px; background: var(--line); }
+  .intro__divider svg { flex: none; display: block; }
 
-  .intro__tail {
-    font-family: var(--font-mono);
-    font-size: var(--fs-xs);
-    letter-spacing: .3em;
-    color: var(--ink-faint);
+  .intro__progress {
+    width: 132px;
+    height: 2px;
+    margin-top: var(--s-6);
+    overflow: hidden;
+    border-radius: var(--r-pill);
+    background: var(--line);
+    opacity: 0;
+  }
+  .intro__progress i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--mint), var(--peach));
+    transform: scaleX(0);
+    transform-origin: left;
   }
 
   .intro__skip {
-    margin-top: var(--s-4);
-    padding: 4px 16px;
+    min-width: 64px;
+    min-height: 44px;
+    margin-top: var(--s-5);
+    padding: 0 var(--s-4);
     border-radius: var(--r-pill);
     border: 1px solid var(--line);
     background: var(--glass);
     font-size: var(--fs-xs);
-    color: var(--ink-faint);
+    color: var(--ink-soft);
+    transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
-    .intro__skip:hover { color: var(--ink); border-color: var(--mint); }
+    .intro__skip:hover { color: var(--ink); border-color: var(--mint); background: var(--paper-2); }
   }
-  /* motion.ts also skips the whole sequence, but hide it at CSS level too so
-     a slow/failed script never leaves invisible (opacity: 0) letters covering
-     the page for visitors who asked for reduced motion. */
   @media (prefers-reduced-motion: reduce) {
     .intro { display: none; }
-    .intro__letter, .intro__head { opacity: 1; transform: none; }
+    .intro__letter, .intro__head, [data-intro-fade] { opacity: 1; transform: none; }
   }
 
   body.is-locked { overflow: hidden; }
 </style>
-
-<!-- The overlay's first-paint-of-the-session logic lives in motion.ts
-     (initIntro), which re-runs after every client-side navigation. -->

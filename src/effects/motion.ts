@@ -896,6 +896,9 @@ function initIntro() {
   const veilL = intro.querySelector<HTMLElement>('[data-veil="left"]');
   const veilR = intro.querySelector<HTMLElement>('[data-veil="right"]');
   const skip = intro.querySelector<HTMLButtonElement>('[data-intro-skip]');
+  const inner = intro.querySelector<HTMLElement>('.intro__inner');
+  const fadeEls = Array.from(intro.querySelectorAll<HTMLElement>('[data-intro-fade]'));
+  const progress = intro.querySelector<HTMLElement>('[data-intro-progress]');
   const background = [
     ...Array.from(document.querySelectorAll<HTMLElement>('.u-skip, .header, footer, [data-dock]')),
     ...Array.from(document.querySelectorAll<HTMLElement>('#main > :not([data-intro])')),
@@ -945,30 +948,37 @@ function initIntro() {
   loop = createFrameLoop((_dt, now) => {
     const elapsed = now - started;
     if (head) {
-      const p = clamp(elapsed / 700);
+      const p = clamp(elapsed / 760);
       head.style.opacity = String(p);
-      head.style.transform = `translateY(${14 * (1 - p)}px) scale(${0.84 + 0.16 * p})`;
+      head.style.transform = `translateY(${10 * (1 - p)}px) scale(${0.9 + 0.1 * p})`;
     }
 
-    letters.forEach((el, idx) => {
-      const enter = clamp((elapsed - (170 + idx * 92)) / 520);
-      const exit = clamp((elapsed - (1300 + idx * 26)) / 460);
-      if (exit > 0) {
-        el.style.opacity = String(1 - exit);
-        el.style.transform = `translateY(${-16 * exit}px)`;
-      } else {
-        const e = easeOutCubic(enter);
-        const pop = Math.sin(enter * Math.PI) * 0.16;
-        el.style.opacity = String(enter);
-        el.style.transform = `translateY(${20 * (1 - e)}px) scale(${0.5 + 0.5 * e + pop}) rotate(${-7 * (1 - e)}deg)`;
-      }
+    fadeEls.forEach((el, idx) => {
+      const p = clamp((elapsed - (420 + idx * 90)) / 520);
+      el.style.opacity = String(p);
+      el.style.transform = `translateY(${7 * (1 - p)}px)`;
     });
 
-    const veilProgress = clamp((elapsed - 1540) / 900);
+    /* entering: each letter pops in on a stagger. The exit is handled by the
+       whole `.intro__inner` block fading in step with the opening doors below,
+       so the avatar and 跳过 never linger until the doors finish. */
+    letters.forEach((el, idx) => {
+      const enter = clamp((elapsed - (220 + idx * 90)) / 600);
+      const e = easeOutCubic(enter);
+      const pop = Math.sin(enter * Math.PI) * 0.025;
+      el.style.opacity = String(enter);
+      el.style.transform = `translateY(${14 * (1 - e)}px) scale(${0.94 + 0.06 * e + pop}) rotate(${-1.2 * (1 - e)}deg)`;
+    });
+
+    if (progress) progress.style.transform = `scaleX(${clamp(elapsed / 3200)})`;
+    /* the doors start at 3200; the whole intro content — avatar, text, skip —
+       fades out in step with the opening, so nothing lingers past the doors. */
+    if (inner) inner.style.opacity = String(1 - clamp((elapsed - 3200) / 560));
+    const veilProgress = clamp((elapsed - 3200) / 850);
     if (veilL) veilL.style.transform = `translateX(${-103 * easeInOutQuad(veilProgress)}%)`;
     if (veilR) veilR.style.transform = `translateX(${103 * easeInOutQuad(veilProgress)}%)`;
 
-    if (elapsed >= 2440) {
+    if (elapsed >= 4150) {
       finish();
       return false;
     }
@@ -1020,7 +1030,9 @@ function initTape() {
 
   let index = 0;
   let spin = 0;
+  let spinCenter = 0;
   let spinRight = 0;
+  let tapeFlow = 0;
   let visible = true;
   let colonTimer = 0;
 
@@ -1033,15 +1045,21 @@ function initTape() {
     shell.dataset.tapeIndex = String(index);
   };
 
-  /* Each reel wraps at its own full turn, so neither one jumps mid-cycle. */
+  /* All three wheels share the tape's angular direction; the larger centre
+     wheel turns more slowly and each one wraps only at its own full turn. */
   const reelLoop = createFrameLoop((dt) => {
     if (audio.paused || audio.ended || prefersReduced() || !visible) return false;
     const step = 156 * dt / 1000;
     spin = (spin + step) % 360;
+    spinCenter = (spinCenter + step * 0.68) % 360;
     spinRight = (spinRight + step * 0.86) % 360;
+    const angles = [spin, spinCenter, spinRight];
     reels.forEach((r, i) => {
-      r.style.setProperty('--spin', `${(i === 0 ? spin : spinRight).toFixed(1)}deg`);
+      r.style.setProperty('--spin', `${(angles[i] ?? spin).toFixed(1)}deg`);
     });
+    tapeFlow = (tapeFlow + step * 0.12) % 13;
+    shell.style.setProperty('--tape-flow', `${(-tapeFlow).toFixed(2)}px`);
+    shell.style.setProperty('--tape-flow-reverse', `${tapeFlow.toFixed(2)}px`);
     return true;
   });
   const spinReels = () => {

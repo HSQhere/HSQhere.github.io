@@ -103,13 +103,46 @@ const tapeState = () =>
 const out = {};
 
 await send('Page.navigate', { url: base + '/' });
-await sleep(3200);
+await sleep(700);
+await evalIn(`document.querySelector('[data-intro-skip]')?.click()`);
+await sleep(1000);
 out.home1Tape = Boolean(await evalIn(`Boolean(document.querySelector('[data-tape]'))`));
 
 // round 1: play on the homepage
 out.toggle1 = await clickSel('[data-tape-toggle]');
 await sleep(900);
 out.play1 = await tapeState();
+
+// Three wheel controls share the tape path and keep turning after a track change.
+out.threeWheel = await evalIn(`(async () => {
+  const reels = [...document.querySelectorAll('[data-reel]')];
+  const before = reels.map((r) => Number.parseFloat(r.style.getPropertyValue('--spin') || '0'));
+  const beforeFlow = Number.parseFloat(document.querySelector('[data-tape]').style.getPropertyValue('--tape-flow') || '0');
+  const dashBefore = [...document.querySelectorAll('.cass__tapepath path')].map((p) => Number.parseFloat(getComputedStyle(p).strokeDashoffset) || 0);
+  const src = document.querySelector('[data-tape-audio]').currentSrc;
+  document.querySelector('[data-tape-next]').click();
+  await new Promise((resolve) => setTimeout(resolve, 650));
+  const after = reels.map((r) => Number.parseFloat(r.style.getPropertyValue('--spin') || '0'));
+  return {
+    count: reels.length,
+    sizes: reels.map((r) => Math.round(r.getBoundingClientRect().width)),
+    allTurned: reels.length === 3 && after.every((angle, i) => Math.abs(angle - before[i]) > 0.1),
+    nextChangedTrack: document.querySelector('[data-tape-audio]').currentSrc !== src,
+    tapeConnected: Boolean(document.querySelector('.cass__tapepath')),
+    tapeFlows: Number.parseFloat(document.querySelector('[data-tape]').style.getPropertyValue('--tape-flow') || '0') !== beforeFlow,
+    tapeOppositeDirections: (() => {
+      const after = [...document.querySelectorAll('.cass__tapepath path')].map((p) => Number.parseFloat(getComputedStyle(p).strokeDashoffset) || 0);
+      if (after.length !== 2) return false;
+      const dTop = after[0] - dashBefore[0];
+      const dBottom = after[1] - dashBefore[1];
+      return dTop !== 0 && dBottom !== 0 && Math.sign(dTop) !== Math.sign(dBottom);
+    })(),
+    buttonsStayUpright: reels.every((r) => getComputedStyle(r.closest('button')).transform === 'none'),
+    outerTransparent: getComputedStyle(document.querySelector('[data-tape]')).backgroundColor === 'rgba(0, 0, 0, 0)',
+    oldDeckRemoved: !document.querySelector('.w__deck'),
+    greetingRemoved: !document.querySelector('[data-clock-greet]'),
+  };
+})()`);
 
 // navigate away with a real click, come back, play again
 out.nav1 = await clickSel('.header__nav a[href="/archive/"]');
