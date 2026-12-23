@@ -15,9 +15,11 @@ import { ymd } from '../lib/datetime';
 function toPlain(body: string): string {
   return body
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`[^`]*`/g, ' ')
+    .replace(/`([^`]*)`/g, ' $1 ')
     .replace(/\$\$[\s\S]*?\$\$/g, ' ')
     .replace(/\$[^$]*\$/g, ' ')
+    .replace(/\\\[[\s\S]*?\\\]/g, ' ')
+    .replace(/\\\([\s\S]*?\\\)/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, ' ')
@@ -43,7 +45,7 @@ export const GET: APIRoute = async () => {
       tags: post.data.tags,
       categories: post.data.categories,
       excerpt: post.data.excerpt ?? plainExcerpt(body, 120),
-      text: toPlain(body).slice(0, 4000),
+      text: toPlain(body),
     };
   });
 

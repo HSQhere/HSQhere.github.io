@@ -73,13 +73,13 @@ import Base from '../layouts/Base.astro';
       s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
     const highlight = (text: string, terms: string[]) => {
-      let out = escapeHtml(text);
-      for (const t of terms) {
-        if (!t) continue;
-        const safe = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        out = out.replace(new RegExp(safe, 'gi'), (m) => `<mark>${m}</mark>`);
-      }
-      return out;
+      const escaped = escapeHtml(text);
+      const valid = [...new Set(terms.filter(Boolean))].sort((a, b) => b.length - a.length);
+      if (!valid.length) return escaped;
+      const pattern = valid
+        .map((t) => escapeHtml(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+        .join('|');
+      return escaped.replace(new RegExp(pattern, 'gi'), (m) => `<mark>${m}</mark>`);
     };
 
     const haystack = (it: Item) => {
@@ -88,16 +88,17 @@ import Base from '../layouts/Base.astro';
     };
 
     /** 全文模式下取命中词附近的一段文字 */
-    const snippet = (text: string, terms: string[]) => {
+    const snippet = (text: string, terms: string[], fallback: string) => {
       const lower = text.toLowerCase();
       let at = -1;
       for (const t of terms) {
         const i = lower.indexOf(t.toLowerCase());
         if (i !== -1 && (at === -1 || i < at)) at = i;
       }
-      if (at === -1) return text.slice(0, 120);
+      if (at === -1) return fallback || text.slice(0, 120);
       const from = Math.max(0, at - 40);
-      return (from > 0 ? '…' : '') + text.slice(from, from + 130) + '…';
+      const end = from + 140;
+      return (from > 0 ? '…' : '') + text.slice(from, end) + (end < text.length ? '…' : '');
     };
 
     const render = (hits: Item[], terms: string[], total = hits.length) => {
@@ -107,7 +108,7 @@ import Base from '../layouts/Base.astro';
             .slice(0, 5)
             .map((t) => `<span class="tag">${escapeHtml(t)}</span>`)
             .join('');
-          const where = mode === 'full' && terms.length ? snippet(it.text, terms) : it.excerpt;
+          const where = mode === 'full' && terms.length ? snippet(it.text, terms, it.excerpt) : it.excerpt;
           return `<li class="hit">
             <a class="hit__link" href="${it.url}">
               <span class="hit__date">${it.date}</span>

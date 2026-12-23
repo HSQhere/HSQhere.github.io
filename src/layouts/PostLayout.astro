@@ -5,8 +5,8 @@ import Toc, { type Heading } from '../components/post/Toc.astro';
 import { site } from '../lib/site';
 import { postPath, formatDateCN, readingTime, type Post } from '../lib/posts';
 import { isoShanghai } from '../lib/datetime';
-import '../styles/prose.css';
 import 'katex/dist/katex.min.css';
+import '../styles/prose.css';
 
 interface Props {
   post: Post;
@@ -102,6 +102,15 @@ const hasToc = tocItems.length > 1;
       </div>
     </div>
   </article>
+
+  <dialog class="post-lb" data-post-lb aria-label="图片预览" aria-describedby="post-lb-caption">
+    <button class="post-lb__x" type="button" data-post-lb-close aria-label="关闭图片预览">✕</button>
+    <img class="post-lb__img" data-post-lb-img alt="" decoding="async" />
+    <div class="post-lb__foot" data-post-lb-foot>
+      <p class="post-lb__cap" id="post-lb-caption" data-post-lb-cap></p>
+      <a class="post-lb__raw" data-post-lb-raw target="_blank" rel="noopener noreferrer">查看原图 ↗</a>
+    </div>
+  </dialog>
 </Base>
 
 <script>
@@ -137,6 +146,232 @@ const hasToc = tocItems.length > 1;
     addCleanup(() => {
       box.removeEventListener('toggle', onToggle);
       narrow.removeEventListener('change', onBreakpoint);
+    });
+  });
+
+  const LANG_LABELS: Record<string, string> = {
+    cpp: 'C++',
+    'c++': 'C++',
+    c: 'C',
+    py: 'Python',
+    python: 'Python',
+    matlab: 'MATLAB',
+    sh: 'Shell',
+    bash: 'Bash',
+    shell: 'Shell',
+    zsh: 'Shell',
+    powershell: 'PowerShell',
+    ps1: 'PowerShell',
+    ts: 'TypeScript',
+    typescript: 'TypeScript',
+    js: 'JavaScript',
+    javascript: 'JavaScript',
+    json: 'JSON',
+    yaml: 'YAML',
+    yml: 'YAML',
+    xml: 'XML',
+    html: 'HTML',
+    css: 'CSS',
+    cmake: 'CMake',
+    dockerfile: 'Dockerfile',
+    sql: 'SQL',
+    md: 'Markdown',
+    markdown: 'Markdown',
+  };
+
+  async function writeClipboard(text: string): Promise<boolean> {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        /* fall back to execCommand below */
+      }
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.appendChild(ta);
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      const legacyCopy = (document as unknown as { execCommand?: (cmd: string) => boolean }).execCommand;
+      ok = Boolean(legacyCopy?.call(document, 'copy'));
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+
+  /* Code block header bar + one-click copy button, pinned outside horizontal
+     scroll so the control never scrolls away on wide snippets. */
+  register('post:code-copy', () => {
+    const prose = document.querySelector<HTMLElement>('.prose');
+    if (!prose) return;
+
+    const cleanups: Array<() => void> = [];
+    const timers: number[] = [];
+
+    for (const pre of prose.querySelectorAll<HTMLPreElement>('pre')) {
+      if (pre.closest('.codeblock')) continue;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'codeblock';
+
+      const bar = document.createElement('div');
+      bar.className = 'codeblock__bar';
+
+      const rawLang = (pre.dataset.language || '').trim().toLowerCase();
+      const labelText =
+        rawLang && rawLang !== 'plaintext' && rawLang !== 'text'
+          ? (LANG_LABELS[rawLang] ?? rawLang.toUpperCase())
+          : '';
+
+      if (labelText) {
+        const lang = document.createElement('span');
+        lang.className = 'codeblock__lang';
+        lang.textContent = labelText;
+        bar.appendChild(lang);
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'codeblock__copy';
+      btn.setAttribute('aria-label', '复制代码');
+      btn.textContent = '复制';
+      bar.appendChild(btn);
+
+      pre.parentNode?.insertBefore(wrap, pre);
+      wrap.appendChild(bar);
+      wrap.appendChild(pre);
+
+      let resetTimer = 0;
+      const onCopy = async () => {
+        const code = pre.querySelector('code');
+        const text = (code?.innerText ?? pre.innerText ?? '').replace(/\n$/, '');
+        const ok = await writeClipboard(text);
+        btn.textContent = ok ? '已复制' : '复制失败';
+        btn.dataset.copied = ok ? '1' : '0';
+        btn.setAttribute('aria-label', ok ? '代码已复制' : '复制失败');
+        window.clearTimeout(resetTimer);
+        resetTimer = window.setTimeout(() => {
+          btn.textContent = '复制';
+          delete btn.dataset.copied;
+          btn.setAttribute('aria-label', '复制代码');
+        }, 1800);
+        timers.push(resetTimer);
+      };
+
+      btn.addEventListener('click', onCopy);
+      cleanups.push(() => btn.removeEventListener('click', onCopy));
+    }
+
+    addCleanup(() => {
+      for (const id of timers) window.clearTimeout(id);
+      for (const fn of cleanups) fn();
+    });
+  });
+
+  function bestImageSrc(img: HTMLImageElement): string {
+    const srcset = img.getAttribute('srcset');
+    if (srcset) {
+      let bestUrl = '';
+      let bestWidth = -1;
+      for (const entry of srcset.split(',')) {
+        const parts = entry.trim().split(/\s+/);
+        if (!parts[0]) continue;
+        const w = parts[1]?.endsWith('w') ? Number.parseInt(parts[1], 10) : 0;
+        if (w >= bestWidth) {
+          bestWidth = w;
+          bestUrl = parts[0];
+        }
+      }
+      if (bestUrl) return bestUrl;
+    }
+    return img.currentSrc || img.src;
+  }
+
+  /* Article image lightbox — reuses the native <dialog> modal pattern from
+     the gallery so technical diagrams (Simulink, CFD, schematics) can be
+     inspected at full resolution on click or keyboard activation. */
+  register('post:lightbox', () => {
+    const prose = document.querySelector<HTMLElement>('.prose');
+    const dlg = document.querySelector<HTMLDialogElement>('[data-post-lb]');
+    const lbImg = document.querySelector<HTMLImageElement>('[data-post-lb-img]');
+    const lbCap = document.querySelector<HTMLElement>('[data-post-lb-cap]');
+    const lbRaw = document.querySelector<HTMLAnchorElement>('[data-post-lb-raw]');
+    const closeBtn = document.querySelector<HTMLButtonElement>('[data-post-lb-close]');
+    if (!prose || !dlg || !lbImg || !lbCap || !lbRaw || !closeBtn) return;
+
+    let opener: HTMLImageElement | null = null;
+
+    for (const img of prose.querySelectorAll<HTMLImageElement>('img')) {
+      if (img.closest('a')) continue;
+      img.dataset.zoomable = '1';
+      img.tabIndex = 0;
+      img.setAttribute('role', 'button');
+      img.setAttribute('aria-label', img.alt ? `放大查看：${img.alt}` : '放大查看图片');
+    }
+
+    const openFor = (img: HTMLImageElement) => {
+      opener = img;
+      const hiRes = bestImageSrc(img);
+      const figCaption = img.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+      const caption = figCaption || img.alt || '';
+      lbImg.src = hiRes;
+      lbImg.alt = caption;
+      lbCap.textContent = caption;
+      lbCap.hidden = !caption;
+      lbRaw.href = hiRes;
+      if (!dlg.open) {
+        dlg.showModal();
+        document.body.classList.add('is-lightbox-open');
+      }
+    };
+
+    const onProseClick = (event: MouseEvent) => {
+      if (!(event.target instanceof HTMLImageElement)) return;
+      if (event.target.dataset.zoomable !== '1') return;
+      openFor(event.target);
+    };
+
+    const onProseKeydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (!(event.target instanceof HTMLImageElement)) return;
+      if (event.target.dataset.zoomable !== '1') return;
+      event.preventDefault();
+      openFor(event.target);
+    };
+
+    const onDialogClick = (event: MouseEvent) => {
+      if (event.target === dlg) dlg.close();
+    };
+    const onCloseClick = () => dlg.close();
+    const onClosed = () => {
+      document.body.classList.remove('is-lightbox-open');
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      opener = null;
+    };
+
+    prose.addEventListener('click', onProseClick);
+    prose.addEventListener('keydown', onProseKeydown);
+    dlg.addEventListener('click', onDialogClick);
+    dlg.addEventListener('close', onClosed);
+    closeBtn.addEventListener('click', onCloseClick);
+
+    addCleanup(() => {
+      prose.removeEventListener('click', onProseClick);
+      prose.removeEventListener('keydown', onProseKeydown);
+      dlg.removeEventListener('click', onDialogClick);
+      dlg.removeEventListener('close', onClosed);
+      closeBtn.removeEventListener('click', onCloseClick);
+      document.body.classList.remove('is-lightbox-open');
+      if (dlg.open) dlg.close();
+      opener = null;
     });
   });
 </script>
@@ -328,4 +563,86 @@ const hasToc = tocItems.length > 1;
     .post__nav { grid-template-columns: 1fr; }
     .post__nav-item--next { text-align: left; }
   }
+
+  /* ---- article image lightbox --------------------------------------- */
+  :global(body.is-lightbox-open) { overflow: hidden; }
+
+  .post-lb {
+    width: fit-content;
+    max-width: min(1240px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: var(--paper);
+    box-shadow: var(--shadow-float);
+  }
+  .post-lb[open] { display: flex; flex-direction: column; }
+  .post-lb::backdrop { background: rgba(52, 56, 63, .58); backdrop-filter: blur(4px); }
+
+  .post-lb__img {
+    display: block;
+    min-height: 0;
+    max-width: 100%;
+    max-height: calc(100vh - 104px);
+    max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    background: var(--paper-2);
+  }
+
+  .post-lb__foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-4);
+    padding: 10px 18px 14px;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+  }
+
+  .post-lb__cap {
+    margin: 0;
+    min-width: 0;
+    font-family: var(--font-serif);
+    font-size: var(--fs-xs);
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+  }
+
+  .post-lb__raw {
+    flex: none;
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--mint-deep);
+    white-space: nowrap;
+  }
+  .post-lb__raw:hover { text-decoration: underline; }
+
+  .post-lb__x {
+    position: absolute;
+    z-index: var(--z-base);
+    top: 10px;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink-soft);
+    cursor: pointer;
+    line-height: 1;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .post-lb__x:hover { background: var(--mint-soft); color: var(--mint-deep); }
 </style>

@@ -15,10 +15,12 @@ cover: ./全状态反馈控制系统图形.png
 ## 一：LQR 理论求解的具体步骤
 LQR（线性二次型调节器）的核心目标是：**在保证系统稳定的前提下，用最小的控制能量（省电、省电机性能）最快地把系统状态调回 0。**
 对于一个线性时不变系统：
+
 $$\dot{x} = Ax + Bu$$
 ### 求解 ：
 1. **设定目标函数（Cost Function $J$）**
     设计一个评价指标 $J$，表示系统的“总代价”：
+
     $$J = \int_{0}^{\infty} \left( x^T Q x + u^T R u \right) dt$$
     - $Q$：**状态权重矩阵**，惩罚状态偏差（$x$ 偏离 0 越大，$J$ 越大）。
     - $R$：**控制权重矩阵**，惩罚控制能量（电机出力 $u$ 越大，$J$ 越大）。
@@ -28,17 +30,26 @@ $$\dot{x} = Ax + Bu$$
     根据工程经验预设 $Q$（半正定矩阵，对角阵，维度与状态向量一致）和 $R$（正定矩阵，维度与输入向量一致）。
 3. **求解代数里Riccati 方程**
     算法会求解一个对称正定矩阵 $P$：
+
     $$A^T P + P A - P B R^{-1} B^T P + Q = 0$$
 4. **计算最优状态反馈增益矩阵 $K$**
     得到 $P$ 后，即可直接算出最优反馈系数 $K$：
+
     $$K = R^{-1} B^T P$$
+
     最终的控制律就是简短的全状态反馈：
+
     $$u = -Kx$$
 **原理简要分析：**
 ![全状态反馈控制系统图形](./全状态反馈控制系统图形.png)
 对于开环系统（即图中灰色区域）：
+
 $$\begin{cases} \dot{x} = Ax + Bu & \text{—— 状态方程（State Equation）} \\ y = Cx + Du & \text{—— 输出方程（Output Equation）} \end{cases}$$
-由现代控制理论我们知道开环传递函数的极点就是系统矩阵A的特征值。先经过了第一个式子的x的微分方程，可以由u（控制函数）求解x，再经过第二个式子得到对应的y，这个中间控制量x与K的乘积可以反求u。得到状态反馈控制。如此形成闭环形式，状态变换矩阵A变成了(A-BK)。$$\dot{x} = Ax + Bu = (A - BK)x$$因此通过配置反馈矩阵K，可以使得闭环系统的极点达到我们期望的状态。注意，这种控制器的设计与输出矩阵C,D没有关系。但是一般来说由于x以及其对应的变量无法直接求出所以引入，通过求y和u的变换得到x此时在增益矩阵K前面加入观测器（一般Kerman），输入是y、u求得x再输入K。***注意一般的物理系统没有前馈，即无法直接由u影响y，所以D=0。***
+由现代控制理论我们知道开环传递函数的极点就是系统矩阵A的特征值。先经过了第一个式子的x的微分方程，可以由u（控制函数）求解x，再经过第二个式子得到对应的y，这个中间控制量x与K的乘积可以反求u。得到状态反馈控制。如此形成闭环形式，状态变换矩阵 A 变成了 $(A - BK)$：
+
+$$\dot{x} = Ax + Bu = (A - BK)x$$
+
+因此通过配置反馈矩阵 K，可以使得闭环系统的极点达到我们期望的状态。注意，这种控制器的设计与输出矩阵C,D没有关系。但是一般来说由于x以及其对应的变量无法直接求出所以引入，通过求y和u的变换得到x此时在增益矩阵K前面加入观测器（一般Kerman），输入是y、u求得x再输入K。***注意一般的物理系统没有前馈，即无法直接由u影响y，所以D=0。***
 ![全状态反馈控制与积分系统](./全状态反馈控制与积分系统.png)
 *全状态反馈控制与积分系统*
 
@@ -72,10 +83,14 @@ $$u = \begin{bmatrix} \dot v_{L0} \\ \dot v_{R0} \end{bmatrix} \begin{aligned} &
 
 首先对小车的**右轮**进行受力分析（左轮同理）：
 1. **水平平动（牛顿第二定律）**：
+
     $$m\ddot{x}_R = H_{fR} - H_R \quad \text{--- (1)}$$
+
 2. **绕轴转动（刚体定轴转动定律）**：
+
     $$I\dot{\omega}_R = T_R - H_{fR}r \quad \text{--- (2)}$$
 在车轮**纯滚动不打滑**的假设下，车轮线速度与角速度满足 $\omega_R = \frac{\dot{x}_R}{r}$，两边求导得 $\dot{\omega}_R = \frac{\ddot{x}_R}{r}$。 将该关系代入公式 (2) 消除 $\dot{\omega}_R$，再与公式 (1) 联立**消去地面摩擦力 $H_{fR}$**，可以得到车轮轴心受到的水平力 $H_R$：
+
 $$\left(m + \frac{I}{r^2}\right)\ddot{x}_R = \frac{T_R}{r} - H_R \quad \text{--- (3)}$$
 同理，对**左轮**进行相同的分析：
 
@@ -87,24 +102,34 @@ $$\left(m + \frac{I}{r^2}\right)\ddot{x}_L = \frac{T_L}{r} - H_L \quad \text{---
 $$\left(m + \frac{I}{r^2}\right)\ddot{x} = \frac{T_L + T_R}{2r} - \frac{H_L + H_R}{2} \quad \text{--- (5)}$$
 接下来分析**整个车体（看作倒立摆）**。车体质量为 $M$，质心到地面的距离为 $l$，倾角为 $\theta_p$。
 1. **车体水平方向运动（牛顿第二定律）**： 根据运动合成，车体质心的水平位置为 $x_G = x + l\sin\theta_p$。对其求二次导数：
+
     $$M\ddot{x}_G = M\frac{d^2}{dt^2}(x + l\sin\theta_p) = H_L + H_R$$
-    展开并进行**小角度线性化**（因为LQR是处理线性系统的）（当 $\theta_p \to 0$ 时，$\sin\theta_p \approx \theta_p$，$\cos\theta_p \approx 1$，$\dot{\theta}_p^2 \approx 0$）：
+
+    展开并进行**小角度线性化**（因为 LQR 是处理线性系统的，当 $\theta_p \to 0$ 时，$\sin\theta_p \approx \theta_p$，$\cos\theta_p \approx 1$，$\dot{\theta}_p^2 \approx 0$）：
+
     $$M\ddot{x} + Ml\ddot{\theta}_p = H_L + H_R \quad \text{--- (6)}$$
     
 2. **将车体方程 (6) 代入底盘方程 (5)，消去未知的内部作用力 $(H_L + H_R)$**：
+
     $$\left(M + 2m + \frac{2I}{r^2}\right)\ddot{x} + Ml\ddot{\theta}_p = \frac{T_L + T_R}{r} \quad \text{--- (7)}$$
-3. **车体绕质心的转动方程（刚体转动定律）**： 考虑重力矩、摆动惯性力矩以及电机的反作用力矩，线性化后的转动方程为：
+
+3. **车体绕质心的转动方程（刚体转动定律）**：考虑重力矩、摆动惯性力矩以及电机的反作用力矩，线性化后的转动方程为：
+
     $$Ml\ddot{x} + (J_p + Ml^2)\ddot{\theta}_p = Mlg\theta_p - (T_L + T_R) \quad \text{--- (8)}$$
 ### 核心解耦：求出 $\ddot{x}$ 和 $\ddot{\theta}_p$
 方程 (7) 和 (8) 是关于 $\ddot{x}$ 和 $\ddot{\theta}_p$ 的二元一次方程组组。 定义总惯性分母：$Q_{eq} = J_pM + (J_p + Ml^2)(2m + \frac{2I}{r^2})$。 通过克拉默法则或代入消元法，解出这两个最高阶导数：
+
 $$\ddot{x} = \underbrace{-\frac{M^2l^2g}{Q_{eq}}}_{A_{23}}\theta_p + \underbrace{\frac{J_p + Ml^2 + Mlr}{Q_{eq}r}}_{B_{21}}(T_L + T_R) \quad \text{--- (9)}$$
 
 $$\ddot{\theta}_p = \underbrace{\frac{Mlg(M+2m+\frac{2I}{r^2})}{Q_{eq}}}_{A_{43}}\theta_p \underbrace{-\frac{\frac{Ml}{r} + M + 2m + \frac{2I}{r^2}}{Q_{eq}}}_{B_{41}}(T_L + T_R) \quad \text{--- (10)}$$
 ## 四、车体转向运动分析（偏航 Yaw）
 转向是由左右轮摩擦力不等引起的。令轮距为 $d$，绕竖直 $Y$ 轴的转动惯量为 $J_\delta$，偏航角为 $\delta$。
 1. **车体绕 $Y$ 轴转动方程**：
+
     $$J_\delta\ddot{\delta} = \frac{d}{2}(H_L - H_R) \quad \text{--- (11)}$$
+
 2. 将左轮方程 (4) 减去右轮方程 (3)，并利用几何关系 $\dot{x}_L - \dot{x}_R = d\dot{\delta}$ 代入消元，可以解出转向角速度的导数 $\ddot{\delta}$：
+
     $$\ddot{\delta} = \underbrace{\frac{1}{r(md + \frac{Id}{r^2} + \frac{2J_\delta}{d})}}_{B'_{61}}(T_L - T_R) \quad \text{--- (12)}$$
 ## 五、输入量转换与构建完整的 A、B 矩阵
 
@@ -212,8 +237,10 @@ end
 ***为了整体掌握反馈与外界交互模型，我们先把空间状态方程整体打包。***
 因为传感器都可以测得六个需要的变量所以不需要输出方程，即`y == x`
 现实世界是有摩擦力和阻力的，为了消除稳态误差，我们引入积分项，组成：
+
 $$u = \underbrace{- \Big( K_1 x + K_2 \dot{x} + K_3 \theta_p + K_4 \dot{\theta}_p + K_5 \delta + K_6 \dot{\delta} \Big)}_{\text{LQR 主反馈 } u_{\text{LQR}}} + \underbrace{K_i \int_{0}^{t} \big( x_{\text{target}} - x(\tau) \big) \, d\tau}_{\text{位置积分支路 } u_{\text{Integral}}}$$
-*积分一般消除位移的所以直接表示为x的误差*。
+
+*积分一般消除位移的所以直接表示为 $x$ 的误差*。
 更一般的我们假设需要的是$x_{\text{target}}$
 得到$u =K(x_{\text{target}} - x) - K_i \int_{0}^{t} \big( x_{\text{target}} - x(\tau) \big) \, d\tau$
 
@@ -245,9 +272,13 @@ $$\begin{cases} u_1 = - K_1 \cdot X = - \big( K_{11} x + K_{12} x' + K_{13} \the
 $$\ddot{x} = A_{23} \, \theta + B_{21} \, u_1 + B_{22} \, u_2$$
 #### 2. 角加速度方程 $\ddot{\theta}$（即 $\theta''$）
 进入 $\theta'$ 前方求和点的信号有：由 $\theta$ 经过增益 $A_{43}$，以及 $u_1, u_2$ 分别经过 $B_{41}, B_{42}$：
+
 $$\ddot{\theta} = A_{43} \, \theta + B_{41} \, u_1 + B_{42} \, u_2$$
+
 #### 3. 偏航角加速度方程 $\ddot{\delta}$（即 $\delta''$）
+
 进入 $\delta'$ 前方求和点的信号有：由 $u_1, u_2$ 分别经过 $B_{61}, B_{62}$：
+
 $$\ddot{\delta} = B_{61} \, u_1 + B_{62} \, u_2$$
 
 | **状态变量 xi**             | **物理意义**               | **建议的最大允许偏差 xi,max**                          | **计算得到的初始 Qii**                                  | **说明与调校建议**        |

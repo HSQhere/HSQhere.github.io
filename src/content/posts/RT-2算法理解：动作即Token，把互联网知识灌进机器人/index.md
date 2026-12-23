@@ -15,8 +15,6 @@ categories:
   - 机器人
 ---
 
-## 🤖 RT-2 算法理解：动作即 Token，把互联网知识灌进机器人
-
 > **TL;DR** — RT-2 turns robot control into a *language modeling* problem: it takes a pretrained vision-language model (PaLI-X / PaLM-E), re-expresses robot actions as text tokens, and co-fine-tunes the model on a mixture of web data and robot trajectories. The result is a single model that can both answer visual questions **and** directly output low-level robot commands — transferring semantic knowledge from the web to physical control.
 
 这篇文章是 VLA（Vision-Language-Action，视觉-语言-动作）系列的第一篇硬核拆解。读完你能回答三个问题：
@@ -55,7 +53,7 @@ RT-2 是 Google DeepMind 的 **Robotic Transformer 系列**第二作。要理解
 
 RT-1（Robotic Transformer 1，2022）做了一个重要的工程统一：
 
-- 把机器人控制建模成一个**行为克隆（Behavior Cloning）**问题：输入当前图像 + 历史动作，输出下一步动作。
+- 把机器人控制建模成一个 **行为克隆（Behavior Cloning）** 问题：输入当前图像 + 历史动作，输出下一步动作。
 - 用 Transformer 架构建模动作序列，把"看 + 动"放进同一个网络里端到端训练。
 
 一句话：**RT-1 证明了机器人控制可以被当成一个可规模化的监督学习问题。** 这是工程上的重要一步。
@@ -213,7 +211,7 @@ RT-2 的解决办法：**在解码时做约束（decode-time masking / constrain
 我的理解是，RT-2 的收益不来自"新增了动作技能"，而来自**把大模型已有的语义理解"接"进了动作选择过程**。可以这样拆：
 
 - 机械臂的动作**技能库**（怎么平移、怎么旋转、怎么夹取）来自 RT-1 的机器人轨迹数据，这部分和以前没本质区别。
-- 但**"选哪个动作"**这件事，现在由一个见多识广的 VLM 来决定。当它看到"捡起那只已经灭绝的动物"时，VLM 的语义知识告诉它："灭绝的动物 ≈ 恐龙 → 那个恐龙玩具"，于是它把动作指向了正确的物体。
+- 但 **“选哪个动作”** 这件事，现在由一个见多识广的 VLM 来决定。当它看到"捡起那只已经灭绝的动物"时，VLM 的语义知识告诉它："灭绝的动物 ≈ 恐龙 → 那个恐龙玩具"，于是它把动作指向了正确的物体。
 
 也就是说：**RT-2 解决的不是"机器人更会动"，而是"机器人在新指令上更会做选择"。** 这也是为什么论文的收益集中体现在"未见过的语义任务"上，而不是"更精准的抓取"上。
 
@@ -236,7 +234,7 @@ RT-2 的评估重点是**模型在"没见过"的任务上的表现**，主要体
 1. **临时锤子**：问"哪个东西可以临时当锤子用？"→ 模型推理出"石头"→ 拿石头。
 2. **累的人**：问"一个累的人最适合喝什么？"→ 模型推理出"能量饮料"→ 拿能量饮料。
 
-在**未见任务（emergent tasks）**上，RT-2 的成绩相比 RT-1 有了质的飞跃——论文中 RT-2-PaLI-X-55B 的成功率约 **62%**，而 RT-1 约 **32%**，**接近翻倍**。
+在 **未见任务（emergent tasks）** 上，RT-2 的成绩相比 RT-1 有了质的飞跃——论文中 RT-2-PaLI-X-55B 的成功率约 **62%**，而 RT-1 约 **32%**，**接近翻倍**。
 
 > ⚠️ 注意：这个"62% vs 32%"是论文里特定 emergent 任务集上的数字，别把它当成"所有任务都翻倍"。读论文时一定要看清评估的**任务分布**。
 

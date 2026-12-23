@@ -11,7 +11,7 @@ categories:
 cover: ./背对背mos种类.png
 ---
 
-# 背对背 PMOS 电源切换电路：共 D 与共 S 接法仿真
+## 背对背 PMOS 电源切换电路：共 D 与共 S 接法仿真
 
 ## 1. 设计背景
 

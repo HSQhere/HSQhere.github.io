@@ -75,6 +75,8 @@ export function plainExcerpt(body: string | undefined, limit = 140): string {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\$\$[\s\S]*?\$\$/g, ' ')
     .replace(/\$[^$\n]*\$/g, ' ')
+    .replace(/\\\[[\s\S]*?\\\]/g, ' ')
+    .replace(/\\\([\s\S]*?\\\)/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/^---[\s\S]*?---/, ' ')
     .replace(/[#>*_`~\[\]()|-]/g, ' ')

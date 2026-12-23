@@ -177,9 +177,9 @@ const first = site.playlist[0];
     z-index: var(--z, 2);
     transform:
       translate(-50%, -50%)
-      translate(calc(var(--x) * var(--rs, 1)), calc(var(--y) * var(--rs, 1)))
+      translate(calc(var(--x) * var(--rs-x, var(--rs, 1))), calc(var(--y) * var(--rs-y, var(--rs, 1))))
       rotate(var(--rot))
-      scale(calc(var(--scale) * var(--rs, 1)))
+      scale(calc(var(--scale) * var(--rs-s, var(--rs, 1))))
       translate3d(var(--plx, 0px), var(--ply, 0px), 0);
     will-change: transform;
   }

@@ -29,7 +29,7 @@ cover: ./深度学习入门-斋藤康毅.jpg
 
 根据你的笔记，不同算法在分类、回归与聚类任务中的能力分布如下：
 
-|**算法模型 PDF**|**回归（Regression） PDF**|**分类（Classification） PDF**|**聚类（Clustering） PDF**|**核心机制 / 补充拓展**|
+|**算法模型**|**回归（Regression）**|**分类（Classification）**|**聚类（Clustering）**|**核心机制 / 补充拓展**|
 |---|---|---|---|---|
 |**线性模型 (Linear)**|**✓**|**✓**|**✗**|线性回归 / 逻辑回归（Sigmoid 映射）|
 |**支持向量机 (SVM)**|**✓**|**✓**|**✗**|寻找“最大间隔超平面”，可结合核函数（Kernel）处理非线性数据|
@@ -43,7 +43,7 @@ cover: ./深度学习入门-斋藤康毅.jpg
 
 ### 1. 单层感知机 vs 现代神经元
 
-|**特性 PDF**|**单层感知机 (Perceptron) PDF**|**现代神经元 (Neuron) PDF**|
+|**特性**|**单层感知机 (Perceptron)**|**现代神经元 (Neuron)**|
 |---|---|---|
 |**层数**|单层|多层（深层深度学习）|
 |**激活函数**|阶跃函数（非 0 即 1，不连续）|**Sigmoid / ReLU**（平滑、连续、可微）|
@@ -52,7 +52,9 @@ cover: ./深度学习入门-斋藤康毅.jpg
 
 ### 2. 数学表达与逻辑门（与门/或门/与非门/异或门）
 
-- **阈值表达**：$y = \begin{cases} 0 & (w_1 x_1 + w_2 x_2 \le \Theta) \\ 1 & (w_1 x_1 + w_2 x_2 > \Theta) \end{cases}$
+- **阈值表达**：
+
+    $$y = \begin{cases} 0 & (w_1 x_1 + w_2 x_2 \le \Theta) \\ 1 & (w_1 x_1 + w_2 x_2 > \Theta) \end{cases}$$
     
 - **引入偏置（Bias, $b$）**：将阈值 $\Theta$ 移到等式左边，记为 $b = -\Theta$：
     
@@ -72,7 +74,9 @@ cover: ./深度学习入门-斋藤康毅.jpg
 
 ### 1. 阶跃函数（Step Function）
 
-- **公式**：$h(x) = \begin{cases} 0 & (x \le 0) \\ 1 & (x > 0) \end{cases}$
+- **公式**：
+
+    $$h(x) = \begin{cases} 0 & (x \le 0) \\ 1 & (x > 0) \end{cases}$$
     
 - **致命缺点**：导数处处为 0（在 0 点不可导），**无法进行反向传播梯度计算**。
     
@@ -94,7 +98,9 @@ cover: ./深度学习入门-斋藤康毅.jpg
 
 ### 3. ReLU 函数（修正线性单元）
 
-- **公式**：$h(x) = \begin{cases} x & (x \ge 0) \\ 0 & (x < 0) \end{cases}$
+- **公式**：
+
+    $$h(x) = \begin{cases} x & (x \ge 0) \\ 0 & (x < 0) \end{cases}$$
     
 - **优点**：计算极快；在 $x > 0$ 时导数恒为 1，**完美解决了正半轴的梯度消失问题**，是现代深度学习隐藏层的标准配置。
     
@@ -127,16 +133,14 @@ cover: ./深度学习入门-斋藤康毅.jpg
     $$y_k = \frac{\exp(a_k - C)}{\sum_{i=1}^n \exp(a_i - C)}$$
     
 - **Python 实现代码（对应笔记）**：
-    
-    Python
-    
-    ```
+
+    ```python
     import numpy as np
-    
-    
+
+
     def softmax(a):
       c = np.max(a)  # 找到输入中的最大值
-      exp_a = np.exp(a - c)  # 减去最大值后求 exp，防止溢出[cite: 1]
+      exp_a = np.exp(a - c)  # 减去最大值后求 exp，防止溢出
       sum_exp_a = np.sum(exp_a)
       y = exp_a / sum_exp_a
       return y
@@ -169,16 +173,12 @@ cover: ./深度学习入门-斋藤康毅.jpg
 
 计算图将复杂的数学公式拆解为节点（算子，如 +, ×）和边（数据向量）：
 
-- **正向传播（Forward Pass）**：从左往右计算，算 also 预测值和最终 Loss。
-    
-    PDF
-    
+- **正向传播（Forward Pass）**：从左往右计算，算出预测值和最终 Loss。
+
 - **反向传播（Backward Pass）**：从右往左传递，利用链式法则计算局部偏导数，并与上游传过来的梯度**相乘**。
     
 
-Plaintext
-
-```
+```text
 正向： 输入 x, y ──► [ 节点 (如乘法) ] ──► 输出 z = x * y
                                              │
 反向： 局部梯度 ∂z/∂x = y ◄── [ 节点 ] ◄──────┴── 上游梯度 (如 ∂L/∂z)
@@ -189,10 +189,10 @@ Plaintext
 
 理解这两个基础节点的导数传递规律，就能推导整个神经网络：
 
-|**节点类型**|**正向计算**|**反向传播计算（设上游梯度为 ∂z∂L）**|**核心物理含义**|
+|**节点类型**|**正向计算**|**反向传播计算（设上游梯度为 $\frac{\partial L}{\partial z}$）**|**核心物理含义**|
 |---|---|---|---|
 |**加法节点 (+)**|$z = x + y$|$\frac{\partial L}{\partial x} = \frac{\partial L}{\partial z} \times 1$|**梯度原封不动照搬传递**（相当于把上游信号直接分流发给每一个输入端）|
-|**乘法节点 ($\times$)**|$z = x \times y$|$\frac{\partial L}{\partial x} = \frac{\partial L}{\partial z} \times y$<br><br>  <br><br>$\frac{\partial L}{\partial y} = \frac{\partial L}{\partial z} \times x$|**梯度翻转相乘**（把上游梯度乘以“另一个输入端的值”）|
+|**乘法节点 ($\times$)**|$z = x \times y$|$\frac{\partial L}{\partial x} = \frac{\partial L}{\partial z} \times y$<br>$\frac{\partial L}{\partial y} = \frac{\partial L}{\partial z} \times x$|**梯度翻转相乘**（把上游梯度乘以“另一个输入端的值”）|
 
 ### 3. 矩阵乘法（Affine 层）的反向传播
 
@@ -255,9 +255,7 @@ Plaintext
 
 CNN 之所以能在计算机视觉（CV）领域大放异彩，是因为它的多层叠加天然符合**人类视觉系统的分级认知规律**：
 
-Plaintext
-
-```
+```text
 [ 原始图像输入 ]
        │
        ▼
@@ -275,9 +273,7 @@ Plaintext
 
 ## 知识体系全景收官地图
 
-将你之前整理的手写笔记 与本次补充的内容衔接起来，就构成了完整的基础深度学习栈：
-
-PDF
+将你之前整理的手写笔记与本次补充的内容衔接起来，就构成了完整的基础深度学习栈：
 
 1. **基础思想**：感知机 → 激活函数（Sigmoid/ReLU） → 多层感知机（解决非线性与异或问题）。
     

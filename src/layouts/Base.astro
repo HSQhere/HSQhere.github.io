@@ -4,6 +4,9 @@ import { ClientRouter } from 'astro:transitions';
 import Header from '../components/chrome/Header.astro';
 import Footer from '../components/chrome/Footer.astro';
 import MusicDock from '../components/chrome/MusicDock.astro';
+import '@fontsource-variable/quicksand';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/cheese-font.css';
 import '../styles/tokens.css';
 import '../styles/base.css';
 
@@ -54,6 +57,27 @@ const ogImage = image ? new URL(image, Astro.site) : undefined;
          Every page component that binds listeners must therefore re-run after
          a swap — that is what src/effects/page.ts is for. -->
     <ClientRouter />
+
+    <!-- Apply saved font preference synchronously before first paint and
+         preserve it across ClientRouter HTML swaps. -->
+    <script is:inline>
+      (() => {
+        const applyFont = () => {
+          try {
+            if (localStorage.getItem('site-font') === 'clean') {
+              document.documentElement.dataset.font = 'clean';
+            } else {
+              delete document.documentElement.dataset.font;
+            }
+          } catch {}
+        };
+        applyFont();
+        if (!window.__hsqFontSync) {
+          window.__hsqFontSync = true;
+          document.addEventListener('astro:after-swap', applyFont);
+        }
+      })();
+    </script>
 
     <!-- Reveal-on-scroll starts at opacity 0; if the script never runs the page
          must still be readable, so the fallback puts everything back. -->

@@ -51,6 +51,7 @@ export default function remarkHeadingMath() {
               type: 'html',
               value: katex.renderToString(child.value, {
                 displayMode: false,
+                strict: false,
                 throwOnError: false,
               }).replace(/[\r\n]+/g, ' '),
             },

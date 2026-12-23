@@ -29,16 +29,31 @@ const isActive = (href: string) =>
       ))}
     </nav>
 
-    <button
-      class="header__menu"
-      type="button"
-      aria-label="打开导航"
-      aria-expanded="false"
-      aria-controls="site-navigation"
-      data-menu-toggle
-    >
-      <span></span><span></span><span></span>
-    </button>
+    <div class="header__tools">
+      <button
+        class="header__font"
+        type="button"
+        data-font-toggle
+        data-mode="cute"
+        aria-pressed="true"
+        aria-label="当前中文字体：奶酪体，点击切换为清晰体"
+        title="切换中文字体（奶酪体 / 清晰体）"
+      >
+        <span class="header__font-glyph" aria-hidden="true">字</span>
+        <span class="header__font-label" data-font-label>奶酪体</span>
+      </button>
+
+      <button
+        class="header__menu"
+        type="button"
+        aria-label="打开导航"
+        aria-expanded="false"
+        aria-controls="site-navigation"
+        data-menu-toggle
+      >
+        <span></span><span></span><span></span>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -119,6 +134,53 @@ const isActive = (href: string) =>
     font-weight: 600;
   }
 
+  .header__tools {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    flex: none;
+  }
+
+  .header__font {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 12px 0 6px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--glass);
+    font-family: var(--font-ui);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--ink-soft);
+    white-space: nowrap;
+    transition: background var(--dur-fast) var(--ease-out),
+                border-color var(--dur-fast) var(--ease-out),
+                color var(--dur-fast) var(--ease-out);
+  }
+  .header__font:hover {
+    background: var(--glass-strong);
+    border-color: var(--mint);
+    color: var(--ink);
+  }
+  .header__font-glyph {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-pill);
+    background: var(--peach-soft);
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 1;
+    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .header__font[data-mode="clean"] .header__font-glyph {
+    background: var(--paper-3);
+    color: var(--ink-soft);
+  }
+
   .header__menu { display: none; }
 
   @media (max-width: 860px) {
@@ -161,6 +223,7 @@ const isActive = (href: string) =>
     }
 
     .header__link { padding: var(--s-3) var(--s-4); font-size: var(--fs-base); }
+    .header__font { min-height: 44px; padding: 0 12px 0 8px; }
 
     .header[data-menu-ready] .header__menu {
       display: inline-flex;
@@ -296,5 +359,44 @@ const isActive = (href: string) =>
       document.removeEventListener('astro:before-swap', onRoute);
       narrow.removeEventListener('change', onBreakpoint);
     });
+  });
+
+  /* Visitor font switcher: toggles CJK cheese font vs clean system sans. */
+  register('chrome:font', () => {
+    const btn = document.querySelector<HTMLButtonElement>('[data-font-toggle]');
+    const label = btn?.querySelector<HTMLElement>('[data-font-label]');
+    if (!btn || !label) return;
+
+    const isClean = () => document.documentElement.dataset.font === 'clean';
+
+    const sync = () => {
+      const clean = isClean();
+      btn.dataset.mode = clean ? 'clean' : 'cute';
+      btn.setAttribute('aria-pressed', String(!clean));
+      btn.setAttribute(
+        'aria-label',
+        clean
+          ? '当前中文字体：清晰体，点击切换为奶酪体'
+          : '当前中文字体：奶酪体，点击切换为清晰体'
+      );
+      label.textContent = clean ? '清晰体' : '奶酪体';
+    };
+
+    const onClick = () => {
+      const nextClean = !isClean();
+      if (nextClean) {
+        document.documentElement.dataset.font = 'clean';
+      } else {
+        delete document.documentElement.dataset.font;
+      }
+      try {
+        localStorage.setItem('site-font', nextClean ? 'clean' : 'cute');
+      } catch {}
+      sync();
+    };
+
+    sync();
+    btn.addEventListener('click', onClick);
+    addCleanup(() => btn.removeEventListener('click', onClick));
   });
 </script>

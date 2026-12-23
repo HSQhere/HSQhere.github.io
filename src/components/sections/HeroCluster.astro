@@ -50,7 +50,7 @@ const quotes = site.quotes.map((q) => `${q.text}##${q.from}`).join('|||');
       </div>
     </div>
 
-    <aside class="hero__pet" data-hero-pet data-pl="pet" style="--x:524px; --y:30px; --rot:3deg">
+    <aside class="hero__pet" data-hero-pet data-pl="pet" style="--x:508px; --y:28px; --rot:3deg">
       <article class="petcard" data-tilt>
         <span class="petcard__glow" aria-hidden="true"></span>
         <div class="petcard__wrap">
@@ -90,7 +90,7 @@ const quotes = site.quotes.map((q) => `${q.text}##${q.from}`).join('|||');
     position: relative;
     isolation: isolate;
     min-height: min(960px, calc(100svh - var(--header-h)));
-    padding-block: var(--s-6) var(--s-8);
+    padding-block: var(--s-4) var(--s-6);
     display: grid;
     place-items: center;
     overflow: clip;
@@ -179,7 +179,10 @@ const quotes = site.quotes.map((q) => `${q.text}##${q.from}`).join('|||');
     position: relative;
     width: 100%;
     --rs: 1;
-    min-height: min(820px, calc(100svh - var(--header-h) - 96px));
+    --rs-x: 1;
+    --rs-y: 1;
+    --rs-s: min(var(--rs-x), var(--rs-y));
+    min-height: min(760px, calc(100svh - var(--header-h) - 56px));
     display: grid;
     place-items: center;
   }
@@ -195,7 +198,7 @@ const quotes = site.quotes.map((q) => `${q.text}##${q.from}`).join('|||');
   .hero__title {
     margin: 0;
     font-family: var(--font-ui);
-    font-size: clamp(2.6rem, 6.4vw, 5rem);
+    font-size: clamp(2.4rem, min(6.2vw, 8.2svh), 5rem);
     line-height: 1.16;
     letter-spacing: -.02em;
     text-wrap: balance;
@@ -273,11 +276,12 @@ const quotes = site.quotes.map((q) => `${q.text}##${q.from}`).join('|||');
     left: 50%;
     top: 50%;
     z-index: 2;
-    width: clamp(250px, 22vw, 330px);
+    width: clamp(244px, 21vw, 318px);
     transform:
       translate(-50%, -50%)
-      translate(calc(var(--x) * var(--rs, 1)), calc(var(--y) * var(--rs, 1)))
+      translate(calc(var(--x) * var(--rs-x, 1)), calc(var(--y) * var(--rs-y, 1)))
       rotate(var(--rot))
+      scale(var(--rs-s, 1))
       translate3d(var(--plx, 0px), var(--ply, 0px), 0);
     will-change: transform;
   }
@@ -379,7 +383,7 @@ const quotes = site.quotes.map((q) => `${q.text}##${q.from}`).join('|||');
   .hero__hint {
     position: absolute;
     left: 50%;
-    bottom: var(--s-5);
+    bottom: var(--s-4);
     transform: translateX(-50%);
     display: inline-flex;
     align-items: center;
@@ -467,10 +471,25 @@ const quotes = site.quotes.map((q) => `${q.text}##${q.from}`).join('|||');
     }
   }
 
-  /* ---------- responsive ---------- */
-  @media (max-width: 1460px) { .hero__stage { --rs: .92; } }
-  @media (max-width: 1360px) { .hero__stage { --rs: .84; } }
-  @media (max-width: 1280px) { .hero__stage { --rs: .76; } }
+  /* ---------- responsive (2D: width AND height) ---------- */
+  @media (max-width: 1460px) { .hero__stage { --rs-x: .92; } }
+  @media (max-width: 1360px) { .hero__stage { --rs-x: .84; } }
+  @media (max-width: 1280px) { .hero__stage { --rs-x: .76; } }
+
+  /* Keep the scattered desk inside wide-but-short viewports (e.g. 1600x700)
+     so top widgets never slip under the sticky header and bottom widgets
+     never clip at the hero fold. */
+  @media (min-width: 1181px) and (max-height: 820px) { .hero__stage { --rs-y: .92; } }
+  @media (min-width: 1181px) and (max-height: 760px) { .hero__stage { --rs-y: .84; } }
+  @media (min-width: 1181px) and (max-height: 700px) { .hero__stage { --rs-y: .76; } }
+  @media (min-width: 1181px) and (max-height: 640px) { .hero__stage { --rs-y: .68; } }
+
+  /* Extreme flat viewport fallback (< 600px tall): hold a safe minimum hero
+     height rather than clipping the ring. */
+  @media (min-width: 1181px) and (max-height: 600px) {
+    .hero { min-height: 600px; }
+    .hero__stage { min-height: 540px; --rs-y: .68; }
+  }
   @media (max-width: 1180px) {
     .hero { min-height: auto; padding-block: var(--s-6) var(--s-8); }
     .hero__stage {

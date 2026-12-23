@@ -111,11 +111,13 @@ RNN 统治了 NLP 领域很多年，但随着数据量激增，人们发现了�
 这是Transformer的模型架构图。
 
 接下来是详细讲解的流程图。
-![Transformer-Decoder](./Transformer-Decoder.png)
+
+![Transformer-Encoder](./Transformer-Encoder.png)
 
 ***先是编码器的。***
 
-![Transformer-Encoder](./Transformer-Encoder.png)
+![Transformer-Decoder](./Transformer-Decoder.png)
+
 ***这是解码器的。***
 ![Transformer-Transformer](./Transformer-Transformer.png)
 ***最后是整体的。***
@@ -139,7 +141,8 @@ RNN 统治了 NLP 领域很多年，但随着数据量激增，人们发现了�
                                  │
                             恢复高分辨率输出
 ```
-## 2.**Scaled Dot-Product Attention（缩放点积注意力）**
+## 2. **Scaled Dot-Product Attention（缩放点积注意力）**
+
 $$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V$$
 这里的 $Q$（Query/查询）、$K$（Key/键）、$V$（Value/值）是三个矩阵。为了直观理解，你可以把它想象成“在图书馆（或百度）搜索信息”的过程：
 

@@ -6,17 +6,18 @@
   color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--fs-md);
-  line-height: 1.9;
+  line-height: 1.96;
   word-wrap: break-word;
   overflow-wrap: break-word;
 }
 
-.prose > * + * { margin-top: 1.05em; }
+.prose > * + * { margin-top: 1.15em; }
 
 /* ---- headings ---------------------------------------------------- */
 .prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 {
-  margin-top: 2.1em;
-  margin-bottom: .7em;
+  margin-top: 2.2em;
+  margin-bottom: .75em;
+  line-height: 1.4;
   color: var(--ink);
   scroll-margin-top: calc(var(--header-h) + var(--s-5));
 }
@@ -59,7 +60,7 @@
 /* The type-specific reset above is more specific than `.prose > * + *`.
    Restore the direct-child gap explicitly so consecutive paragraphs (and a
    paragraph following a list or blockquote) do not collapse together. */
-.prose > * + p { margin-top: 1.05em; }
+.prose > * + p { margin-top: 1.15em; }
 .prose strong { color: var(--ink); font-weight: 700; }
 .prose em { font-style: italic; }
 .prose del { color: var(--ink-faint); }
@@ -88,8 +89,9 @@
 
 /* ---- lists ------------------------------------------------------- */
 .prose ul, .prose ol { padding-left: 1.45em; }
-.prose li + li { margin-top: .4em; }
-.prose li > ul, .prose li > ol { margin-top: .4em; }
+.prose li + li { margin-top: .55em; }
+.prose li > * + * { margin-top: .65em; }
+.prose li > ul, .prose li > ol { margin-top: .5em; }
 .prose ul { list-style: disc; }
 .prose ol { list-style: decimal; }
 .prose li::marker { color: var(--mint-deep); }
@@ -180,13 +182,14 @@
 /* ---- blockquote -------------------------------------------------- */
 .prose blockquote {
   margin-inline: 0;
-  padding: .85em 1.15em;
+  padding: .9em 1.2em;
   border-left: 3px solid var(--mint);
   border-radius: 0 var(--r-sm) var(--r-sm) 0;
   background: var(--glass);
   color: var(--ink-soft);
+  line-height: 1.9;
 }
-.prose blockquote > * + * { margin-top: .6em; }
+.prose blockquote > * + * { margin-top: .75em; }
 .prose blockquote p:first-child { margin-top: 0; }
 
 /* ---- code -------------------------------------------------------- */
@@ -223,22 +226,82 @@
 .prose pre::-webkit-scrollbar { height: 8px; }
 .prose pre::-webkit-scrollbar-thumb { background: rgba(52, 56, 63, .2); border-radius: var(--r-pill); }
 
+.prose .codeblock {
+  margin-block: 1.5em;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: #fbfaf7;
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+.prose .codeblock__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 6px var(--s-3) 6px var(--s-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-2);
+}
+.prose .codeblock__lang {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: var(--ink-faint);
+}
+.prose .codeblock__copy {
+  margin-left: auto;
+  min-height: 30px;
+  padding: 2px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out);
+}
+.prose .codeblock__copy:hover {
+  background: var(--mint-soft);
+  border-color: var(--mint);
+  color: var(--mint-deep);
+}
+.prose .codeblock__copy[data-copied="1"] {
+  background: var(--mint-soft);
+  border-color: var(--mint);
+  color: var(--mint-deep);
+}
+.prose .codeblock > pre {
+  margin-block: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 /* ---- tables ------------------------------------------------------ */
 .prose table {
   width: 100%;
   margin-block: 1.6em;
   border-collapse: collapse;
   font-size: var(--fs-sm);
+  line-height: 1.68;
   display: block;
   overflow-x: auto;
-  white-space: nowrap;
+  white-space: normal;
+  -webkit-overflow-scrolling: touch;
 }
 .prose thead { background: var(--mint-soft); }
 .prose th, .prose td {
-  padding: .6em .9em;
+  padding: .65em .95em;
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+  min-width: 5.5em;
 }
 .prose th { font-weight: 700; color: var(--ink); }
 .prose tbody tr:nth-child(even) { background: rgba(247, 242, 233, .55); }
@@ -250,6 +313,16 @@
   box-shadow: var(--shadow-soft);
   background: var(--paper-2);
 }
+.prose img[data-zoomable="1"] {
+  cursor: zoom-in;
+  transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .prose img[data-zoomable="1"]:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-float);
+  }
+}
 .prose p > img:only-child { margin-inline: auto; }
 .prose figure { margin-block: 1.6em; }
 .prose figcaption {
@@ -260,32 +333,31 @@
 }
 
 /* ---- KaTeX ------------------------------------------------------- */
-.prose .katex { font-size: 1.06em; }
-/* An over-wide INLINE formula (mid-sentence) scrolls inside its own line box
-   instead of forcing the whole page to scroll sideways. Display math keeps its
-   own block scroller below and is excluded here. */
+.prose .katex { font-size: 1.04em; }
+/* Keep inline math truly inline so it sits on the Chinese text baseline without
+   vertical clipping or micro-scrollbars; allow wrapping at KaTeX operators so
+   long mid-sentence expressions never force horizontal page overflow. */
 .prose :where(.katex):not(.katex-display .katex) {
-  display: inline-block;
-  max-width: 100%;
-  overflow-x: auto;
-  vertical-align: bottom;
-  -webkit-overflow-scrolling: touch;
+  padding-inline: .08em;
+  white-space: normal;
 }
 .prose :is(h1, h2, h3, h4, h5, h6) .katex {
   font-size: 1em;
-  white-space: nowrap;
 }
 .prose .katex-display {
   max-width: 100%;
   margin-block: 1.8em;
-  padding: .65em .35em;
+  padding: .85em .4em;
   overflow-x: auto;
-  overflow-y: auto;
+  overflow-y: hidden;
   overscroll-behavior-inline: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
 }
-.prose .katex-display > .katex { white-space: nowrap; }
+.prose .katex-display > .katex {
+  font-size: 1.06em;
+  white-space: nowrap;
+}
 .prose .katex-error { color: #c0392b; }
 /* ---- footnotes --------------------------------------------------- */
 .prose .footnotes {
@@ -298,14 +370,16 @@
 
 /* ---- small screens ----------------------------------------------- */
 @media (max-width: 620px) {
-  .prose { font-size: var(--fs-base); line-height: 1.85; }
+  .prose { font-size: var(--fs-base); line-height: 1.88; }
   .prose pre { padding: var(--s-4); border-radius: var(--r-sm); }
+  .prose .codeblock { border-radius: var(--r-sm); }
+  .prose .codeblock__copy { min-height: 36px; padding-inline: 14px; }
   .prose h2 { font-size: var(--fs-xl); }
   .prose h3 { font-size: var(--fs-lg); }
   .prose h4 { font-size: var(--fs-md); }
   .prose h5, .prose h6 { font-size: var(--fs-base); }
   .prose .katex-display {
     margin-block: 1.55em;
-    padding: .55em .2em;
+    padding: .7em .25em;
   }
 }

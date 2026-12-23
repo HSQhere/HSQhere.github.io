@@ -2,7 +2,13 @@
 title: Proximal Policy Optimization (PPO) 算法理解：从策略梯度开始
 slug: Proximal-Policy-Optimization-PPO-算法理解：从策略梯度开始
 date: 2026-08-20 21:55:10 +08:00
-tags: []
+tags:
+  - PPO
+  - 强化学习
+  - 策略梯度
+  - 算法
+categories:
+  - 强化学习
 ---
 ## 一、 核心演进流程图 (Algorithm Evolution Pathway)
 

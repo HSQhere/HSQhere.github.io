@@ -64,10 +64,10 @@
   --s-9: 96px;
 
   /* ---- type ------------------------------------------------------- */
-  --font-ui: "Quicksand", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-ui: "Quicksand Variable", "Quicksand", "CheeseCN", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body: "CheeseCN", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-serif: "Songti SC", "STSong", "SimSun", Georgia, serif;
-  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
   --fs-xs:   .78rem;
   --fs-sm:   .875rem;
@@ -99,6 +99,13 @@
   --z-intro: 120;
 
   /* page-specific transform variables are set by effects/motion.ts */
+}
+
+/* Clean reading mode: visitors can toggle back to crisp system sans for CJK
+   while keeping Quicksand, JetBrains Mono, and KaTeX unchanged. */
+:root[data-font="clean"] {
+  --font-ui: "Quicksand Variable", "Quicksand", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
 }
 
 /* Reduced motion: collapse every duration to zero so effects that read
